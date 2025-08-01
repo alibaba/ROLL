@@ -10,7 +10,7 @@ hydra:
     dir: .
   output_subdir: null
 
-exp_name: "agentic_pipeline"
+exp_name: "agentic_pipeline_webshop"
 seed: 42
 logging_dir: ./output/logs
 output_dir: ./output
@@ -29,9 +29,21 @@ system_envs:
 #    - roll
 #    - baseline
 
+#track_with: swanlab
+#tracker_kwargs:
+#  login_kwargs:
+#    api_key: your_api_key
+#  project: roll-agentic
+#  logdir: debug
+#  experiment_name: ${exp_name}
+#  tags:
+#    - roll
+#    - agentic
+#    - debug
+
 track_with: tensorboard
 tracker_kwargs:
-  log_dir: /data/oss_bucket_0/yali/llm/tensorboard/roll_exp/agentic_sokoban
+  log_dir: /data/oss_bucket_0/yali/llm/tensorboard/roll_exp/agentic_webshop
 
 num_gpus_per_node: 8
 
@@ -48,8 +60,8 @@ sequence_length: 8192
 reward_clip: 20
 advantage_clip: 0.2 # 0.1-0.3
 ppo_epochs: 1
-adv_estimator: "reinforce"
-pg_clip: 0.1
+adv_estimator: "grpo"
+#pg_clip: 0.1
 max_grad_norm: 1.0
 #dual_clip_loss: True
 init_kl_coef: 0.0
@@ -69,7 +81,7 @@ actor_train:
     learning_rate: 1.0e-6
     weight_decay: 0
     per_device_train_batch_size: 1
-    gradient_accumulation_steps: 4
+    gradient_accumulation_steps: 8
     warmup_steps: 10
   data_args:
     template: qwen2_5
@@ -123,51 +135,42 @@ reference:
   device_mapping: list(range(0,8))
   infer_batch_size: 1
 
-enable_response_mask: True
-action_sep: "||"
-use_turn_scores: False # important to GAE when applying token-level rewards to token-level advantages. If False, will take the sum of scores as the reward for the last turn.
-enable_think: False # False -> no think RL
-max_actions_per_traj: 20
 reward_normalization:
-  grouping: tags # 可以tags(env_type)/traj_group_id(group)/batch(rollout_batch)... group_by计算reward/adv
-  method: identity # asym_clip / identity / mean_std
-
-custom_envs:
-  WebShopEnv:
-    env_type: webshop
-    max_actions_per_traj:  ${max_actions_per_traj}
-    max_steps_per_traj: ${max_actions_per_traj}
-    env_instruction: |
-      You are web shopping.
-      I will give you instructions about what to do.
-      You have to follow the instructions.
-      Every round I will give you an observation and a list of available actions, you have to respond an action based on the state and instruction.
-      You can use search action if search is available.
-      You can click one of the buttons in clickables.
-      An action should be of the following structure:
-      search[keywords]
-      click[value]
-      If the action is not valid, perform nothing.
-      Keywords in search are up to you, but the value in click must be a value in the list of available actions.
-      Remember that your keywords in search should be carefully designed.
-      Your response should use the following format:
-
-      Thought: I think ...
-      Action: click[something]
-    max_tokens: 1024
-    env_config:
-      observation_mode: text
+  grouping: traj_group_id # 可以tags(env_type)/traj_group_id(group)/batch(rollout_batch)... group_by计算reward/adv
+  method: mean_std # asym_clip / identity / mean_std
 
 train_env_manager:
   format_penalty: -0.05
-  num_env_groups: 64
-  group_size: 1
+  num_env_groups: 8
+  group_size: 8
+  max_env_num_per_worker: 4
   tags: [WebShopEnv]
-  num_groups_partition: [64] # If not set, all env names divide nums equally. Under the same group, the env config and env seed (prompt) are equal in each generation
+  num_groups_partition: [8] # If not set, all env names divide nums equally. Under the same group, the env config and env seed (prompt) are equal in each generation
 
 val_env_manager:
   num_env_groups: 64
   group_size: 1 # should be set to 1 because val temperature is set to 0 and same prompt leads to same output
+  max_env_num_per_worker: 4
   tags: [WebShopEnv]
   num_groups_partition: [64] # TODO: If not set, all env names divide nums equally. Under the same group, the env config and env seed (prompt) are equal in each generation
 
+max_tokens_per_step: 128
+max_actions_per_traj: 20
+action_pattern: <answer>(.*?)</answer>
+think_action_pattern: <think>(.*?)</think>\s*<answer>(.*?)</answer>
+user_prompt_no_think_format: <answer> [your answer] </answer>
+user_prompt_think_format: <think> [Your thoughts] </think> <answer> [your answer] </answer>
+added_text_no_think: <answer>
+added_text_think: <think>
+
+custom_envs:
+  WebShopEnv:
+    env_type: webshop
+    max_tokens_per_step: ${max_tokens_per_step}
+    user_prompt_format: ${user_prompt_no_think_format}
+    added_text: ${added_text_no_think}
+    env_manager_cls: roll.pipeline.agentic.env_manager.traj_env_manager.TrajEnvManager
+    use_thread_lock: true
+    env_config:
+      observation_mode: text
+      max_steps: ${max_actions_per_traj}
