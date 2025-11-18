@@ -23,7 +23,7 @@ class Qwen2_5_VLModel(McaGPTModel, ModuleUtilsMixin):
         if self.pre_process:
             self.vision_model = Qwen2_5_VisionTransformerPretrainedModel._from_config(
                 Qwen2_5_VLVisionConfig(**config.vision_config),
-                attn_implementation="flash_attention_2",
+                attn_implementation="sdpa",
                 torch_dtype=self.config.params_dtype,
             ).to(current_platform.current_device())
             for param in self.vision_model.parameters():
