@@ -51,7 +51,7 @@ skip_mock_system_prompt: true
 
 track_with: wandb
 tracker_kwargs:
-  api_key: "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"
+  api_key: ${oc.env:WANDB_API_KEY}
   project: roll-agentic
   name: ${exp_name}
 
