@@ -23,6 +23,9 @@ def _set_envs_and_config(server_args: ServerArgs):
     # flashinfer uses this environment variable for various kernels from MoE to quant kernels
     if os.environ.get("TRTLLM_ENABLE_PDL", "1") != "0":
         os.environ["TRTLLM_ENABLE_PDL"] = "1"
+    # Report log-probs before temperature scaling: the trainer recomputes them from unscaled logits
+    # (op_compute_log_probs) and vLLM's default raw_logprobs are unscaled too.
+    os.environ.setdefault("RETURN_ORIGINAL_LOGPROB", "1")
 
     # Can also be passed as argument
     os.environ["SGLANG_RUN_ID"] = (

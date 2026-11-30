@@ -357,6 +357,8 @@ This setting primarily reduces waiting caused by slow environments and long-tail
 
 Different precision, operators, or execution backends can cause the training model and inference engine to assign different probabilities to the same token. ROLL can generate a filter mask from the divergence between `old_log_probs` and `infer_logprobs`.
 
+Both values are log-probabilities of the sampled token before `temperature`, `top_k` and `top_p` are applied: the trainer computes `old_log_probs` from unscaled logits, vLLM returns its default `raw_logprobs`, and ROLL starts SGLang with `RETURN_ORIGINAL_LOGPROB=1` (SGLang 0.5.2) or `SGLANG_RETURN_ORIGINAL_LOGPROB=1` (SGLang 0.5.4.post2 and later) unless the variable is already set. The divergence therefore measures train-infer numerical mismatch on either backend; it does not include the change of distribution that `temperature`, `top_k` and `top_p` cause during sampling.
+
 Example configuration:
 
 ```yaml
