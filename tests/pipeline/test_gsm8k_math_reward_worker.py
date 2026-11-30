@@ -54,6 +54,12 @@ def test_compute_math_score_accepts_normalized_equivalents(response: str, ground
     assert compute_math_score(response, ground_truth) == 1.0
 
 
+def test_compute_math_score_uses_final_answer_across_box_styles() -> None:
+    response = r"Initially $\boxed 1$, corrected to $\boxed{42}$."
+    assert compute_math_score(response, "42") == 1.0
+    assert compute_math_score(response, "1") == 0.0
+
+
 def test_compute_math_score_rejects_incorrect_or_unboxed_answers() -> None:
     assert compute_math_score(r"The result is \boxed{3}.", "4") == 0.0
     assert compute_math_score("The result is 4.", "4") == 0.0

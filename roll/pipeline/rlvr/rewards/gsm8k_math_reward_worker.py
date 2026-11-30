@@ -52,8 +52,8 @@ def remove_boxed(value: str) -> str:
 def last_boxed_only_string(value: str) -> str | None:
     """Extract the last complete boxed expression, including nested braces."""
     index = value.rfind("\\boxed")
-    if "\\boxed " in value:
-        return "\\boxed " + value.split("\\boxed ")[-1].split("$")[0]
+    if index >= 0 and value.startswith("\\boxed ", index):
+        return value[index:].split("$", 1)[0]
     if index < 0:
         index = value.rfind("\\fbox")
         if index < 0:
