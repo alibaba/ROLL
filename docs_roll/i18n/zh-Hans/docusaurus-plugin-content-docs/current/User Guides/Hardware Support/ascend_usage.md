@@ -6,17 +6,18 @@
 
 ## 硬件配套和支持的操作系统
 
-ROLL 昇腾适配当前覆盖以下训练系列硬件：
+下表列出 ROLL 对各昇腾产品系列的支持情况。
 
 | 产品 | 是否支持 | 说明 |
-| ---- | -------- | ---- |
-| Atlas A2 训练系列产品 | √ | 使用 `docker/Dockerfile.A2` 或 `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` 镜像。 |
-| Atlas A3 训练系列产品 | √ | 使用 `docker/Dockerfile.A3` 或 `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12` 镜像。 |
-| Ascend 950 训练系列产品 | √ | 使用下文 CANN 9.2.0 安装配置：Python 3.12、torch 2.10.0，以及源码安装的 vLLM 0.30.0 和 vLLM-Ascend 0.30.0rc2。 |
-| Atlas A2/A3 推理系列产品、Atlas 200I/500 A2 推理产品 | x | 当前 ROLL NPU 镜像和示例面向训练系列设备。 |
-| 其他昇腾训练或推理产品 | 未验证 | 使用前请确认驱动、固件、CANN、`torch_npu` 与 vLLM-Ascend 版本配套。 |
-
-> 本节表格中 `√` 代表当前 ROLL 昇腾 Dockerfile、示例或 Ascend 950 手动安装配置已支持，`x` 代表当前 ROLL NPU 配套不支持。
+| ---- | :------: | ---- |
+| Ascend 950RT&950DT系列产品 | √ | 使用下文 CANN 9.2.0 安装配置：Python 3.12、torch 2.10.0，以及源码安装的 vLLM 0.30.0 和 vLLM-Ascend 0.30.0rc2。 |
+| Atlas A3训练系列产品 | √ | 使用 `docker/Dockerfile.A3` 或 `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12` 镜像。 |
+| Atlas A3推理系列产品 | x | 当前 ROLL NPU 配套不支持。 |
+| Atlas A2训练系列产品 | √ | 使用 `docker/Dockerfile.A2` 或 `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` 镜像。 |
+| Atlas A2推理系列产品 | x | 当前 ROLL NPU 配套不支持。 |
+| Atlas 200I/500 A2推理产品 | x | 当前 ROLL NPU 配套不支持。 |
+| Atlas推理系列产品 | x | 当前 ROLL NPU 配套不支持。 |
+| Atlas训练系列产品 | x | 当前 ROLL NPU 配套不支持。 |
 
 支持的操作系统：
 
