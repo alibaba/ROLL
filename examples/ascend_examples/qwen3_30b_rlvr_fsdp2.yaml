@@ -16,6 +16,9 @@ checkpoint_config:
   type: file_system
   output_dir: ./rl_examples/models/${exp_name}
 
+transfer_backend:
+  backend_name: null
+
 track_with: tensorboard
 tracker_kwargs:
   log_dir: ./rl_examples/llm/tensorboard/roll_exp/rlvr
