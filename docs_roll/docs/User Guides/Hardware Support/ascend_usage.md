@@ -6,17 +6,18 @@ We have added support for Huawei Ascend devices in ROLL.
 
 ## Hardware Compatibility and Supported Operating Systems
 
-ROLL's Ascend support is currently validated on training-series Ascend hardware:
+The table below lists ROLL support by Ascend product series.
 
 | Product | Support status | Notes |
-| ------- | -------------- | ----- |
-| Atlas A2 training series | √ | Use `docker/Dockerfile.A2` or the `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` image. |
+| ------- | :------------: | ----- |
+| Ascend 950RT & 950DT series | √ | Use the CANN 9.2.0 profile below, which uses Python 3.12, torch 2.10.0, and source installations of vLLM 0.30.0 and vLLM-Ascend 0.30.0rc2. |
 | Atlas A3 training series | √ | Use `docker/Dockerfile.A3` or the `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12` image. |
-| Ascend 950 training series | √ | Use the CANN 9.2.0 profile below: Python 3.12, torch 2.10.0, and source installations of vLLM 0.30.0 and vLLM-Ascend 0.30.0rc2. |
-| Atlas A2/A3 inference series and Atlas 200I/500 A2 inference products | x | Current ROLL NPU images and examples target training-series devices. |
-| Other Ascend training or inference products | Not validated | Validate the driver, firmware, CANN, `torch_npu`, and vLLM-Ascend versions before use. |
-
-> In this table, `√` means supported by the current ROLL Ascend Dockerfiles/examples or the manual Ascend 950 installation profile, and `x` means not supported in the current ROLL NPU setup.
+| Atlas A3 inference series | x | The current ROLL NPU setup does not support these products. |
+| Atlas A2 training series | √ | Use `docker/Dockerfile.A2` or the `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` image. |
+| Atlas A2 inference series | x | The current ROLL NPU setup does not support these products. |
+| Atlas 200I/500 A2 inference products | x | The current ROLL NPU setup does not support these products. |
+| Atlas inference series | x | The current ROLL NPU setup does not support these products. |
+| Atlas training series | x | The current ROLL NPU setup does not support these products. |
 
 Supported operating systems:
 

@@ -15,6 +15,9 @@ checkpoint_config:
   type: file_system
   output_dir: ./ckpt
 
+transfer_backend:
+  backend_name: null
+
 num_gpus_per_node: 16
 
 
