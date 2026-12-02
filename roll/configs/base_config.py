@@ -622,7 +622,10 @@ class PPOConfig(BaseConfig):
     loss_agg_mode: Literal["token-mean", "seq-mean-token-sum", "seq-mean-token-mean", "seq-mean-token-sum-norm"] = (
         field(default="seq-mean-token-mean", metadata={"help": "Loss aggregation mode"})
     )
-    dual_clip_loss: bool = field(default=False, metadata={"help": "Use dual clip loss"})
+    dual_clip_loss: bool = field(
+        default=False,
+        metadata={"help": "Use dual clip loss (Ye et al., AAAI 2020, https://arxiv.org/abs/1912.09729)"},
+    )
     enable_reference: bool = field(
         default=False, metadata={"help": "Whether to enable reference cluster for computing ref_log_probs."}
     )
