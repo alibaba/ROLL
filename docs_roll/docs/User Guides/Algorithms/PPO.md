@@ -99,7 +99,7 @@ PPO provides two mechanisms to prevent the policy from deviating too far from th
 
 ## Dual-clip PPO
 
-Dual-Clip PPO introduces a method that applies a lower bound to the policy ratio when the advantage is less than zero, preventing it from exceeding the specified lower bound when multiplied by a large ratio.
+[Dual-clip PPO (Ye et al., AAAI 2020)](https://arxiv.org/abs/1912.09729) introduces a method that applies a lower bound to the policy ratio when the advantage is less than zero, preventing it from exceeding the specified lower bound when multiplied by a large ratio.
 
 ## Usage Recommendations
 
