@@ -682,7 +682,9 @@ class RLVRVLMPipeline(BasePipeline):
                     metrics_mgr.add_domain_all_metrics(global_step, batch_grouped)
 
                     if self.pipeline_config.enable_old_logprobs_recompute:
-                        batch, corr_metrics = apply_train_infer_correction_to_batch(self.pipeline_config, batch)
+                        batch, corr_metrics = apply_train_infer_correction_to_batch(
+                            self.pipeline_config, batch, update_mask_keys=batch.meta_info["loss_mask_keys"]
+                        )
                         metrics_mgr.add_metrics(corr_metrics)
 
                     with Timer(name="step_train", logger=None) as step_train_timer, \
