@@ -30,6 +30,9 @@ def _set_envs_and_config(server_args: ServerArgs):
     if os.environ.get("CUTE_DSL_LOG_TO_CONSOLE") is None:
         # Need to set log to console, otherwise the log level won't take effect
         os.environ["CUTE_DSL_LOG_TO_CONSOLE"] = "1"
+    # Report log-probs before temperature scaling: the trainer recomputes them from unscaled logits
+    # (op_compute_log_probs) and vLLM's default raw_logprobs are unscaled too.
+    os.environ.setdefault("SGLANG_RETURN_ORIGINAL_LOGPROB", "1")
 
     # Can also be passed as argument
     os.environ["SGLANG_RUN_ID"] = (
