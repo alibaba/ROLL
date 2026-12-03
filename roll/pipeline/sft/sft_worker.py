@@ -13,6 +13,7 @@ from roll.distributed.strategy.strategy import InferenceStrategy, TrainStrategy
 from roll.utils.functionals import reduce_metrics
 from roll.models.model_providers import default_actor_model_provider
 from roll.platforms import current_platform
+from roll.utils.checkpoint_manager import download_model, get_latest_ckpt
 
 
 class SFTWorker(Worker):
@@ -26,6 +27,14 @@ class SFTWorker(Worker):
         super().initialize(pipeline_config)
         self.strategy = create_strategy(worker=self)
         self.strategy.initialize(model_provider=default_actor_model_provider)
+        if self.pipeline_config.resume_from_checkpoint or self.pipeline_config.auto_resume:
+            ckpt_uri = None
+            if self.pipeline_config.auto_resume or self.pipeline_config.resume_from_checkpoint is True:
+                ckpt_uri = get_latest_ckpt(self.pipeline_config.checkpoint_config)
+            if ckpt_uri is None and isinstance(self.pipeline_config.resume_from_checkpoint, str):
+                ckpt_uri = self.pipeline_config.resume_from_checkpoint
+            if ckpt_uri:
+                self.strategy.load_checkpoint(load_dir=download_model(ckpt_uri), tag="checkpoint")
         self.logger.info(f"{self.worker_name} initialized")
 
     @register(Dispatch.DP_MP_COMPUTE, clear_cache=False, prefetch=True)
