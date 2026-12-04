@@ -56,6 +56,19 @@ class Worker:
         self.rank = int(os.environ.get("RANK", 0))
         self.world_size = int(os.environ.get("WORLD_SIZE", 1))
         self.local_rank = int(os.environ.get("LOCAL_RANK", 0))
+        if getattr(worker_config, "numa_affinity", "none") == "gpu_local":
+            # Some pipelines supply the role's default strategy after WorkerConfig construction.
+            strategy = worker_config.strategy_args
+            if strategy is None or strategy.strategy_name not in (
+                "megatron_train", "fsdp2_train", "fsdp2_diffusion_train"
+            ):
+                raise ValueError("gpu_local NUMA affinity requires a Megatron or FSDP2 training strategy")
+            if current_platform.is_cuda() and worker_config.num_gpus_per_worker:
+                from roll.utils.numa import bind_worker_to_gpu
+
+                bind_worker_to_gpu(self.local_rank, self.worker_name)
+            else:
+                get_logger().warning("Skipping gpu_local NUMA affinity for %s without an NVIDIA GPU", self.worker_name)
         self.shared_storage = SharedStorage.options(
             name=STORAGE_NAME, get_if_exists=True, namespace=RAY_NAMESPACE
         ).remote()
