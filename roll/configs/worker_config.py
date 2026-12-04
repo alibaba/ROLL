@@ -297,7 +297,15 @@ class WorkerConfig:
         },
     )
 
-    def __post_init__(self):
+    numa_affinity: Literal["none", "gpu_local"] = field(
+        default="none",
+        metadata={"help": "Bind training worker threads to CPUs local to their GPU (Linux/NVIDIA)."},
+    )
+
+    def __post_init__(self) -> None:
+        """Validate worker settings and resolve strategy and device defaults."""
+        if self.numa_affinity not in ("none", "gpu_local"):
+            raise ValueError(f"Unsupported numa_affinity: {self.numa_affinity!r}")
         if self.use_sequence_packing and (self.use_dynamic_batching_in_train or self.use_dynamic_batching_in_infer):
             # Dynamic batching and sequence packing are mutually exclusive: the
             # strategy picks one for micro-batch layout, but leftover packing flags

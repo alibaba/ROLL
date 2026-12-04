@@ -44,7 +44,8 @@ class RankInfo:
 
 class Worker:
 
-    def __init__(self, worker_config: WorkerConfig):
+    def __init__(self, worker_config: WorkerConfig) -> None:
+        """Initialize the worker's rank, resource settings, and shared storage."""
         if worker_config.offload_nccl:
             # Validate the server-provided runtime in every worker before loading
             # models or allocating distributed training state.
@@ -56,6 +57,8 @@ class Worker:
         self.rank = int(os.environ.get("RANK", 0))
         self.world_size = int(os.environ.get("WORLD_SIZE", 1))
         self.local_rank = int(os.environ.get("LOCAL_RANK", 0))
+        if getattr(worker_config, "numa_affinity", "none") == "gpu_local":
+            self._bind_to_gpu_local_cpus()
         self.shared_storage = SharedStorage.options(
             name=STORAGE_NAME, get_if_exists=True, namespace=RAY_NAMESPACE
         ).remote()
@@ -80,6 +83,23 @@ class Worker:
         )
         self.thread_executor: futures.ThreadPoolExecutor = futures.ThreadPoolExecutor(max_workers=5)
         self._logger = None
+
+    def _bind_to_gpu_local_cpus(self) -> None:
+        """Apply NUMA affinity once the pipeline has selected the training strategy."""
+        strategy = self.worker_config.strategy_args
+        if strategy is None or strategy.strategy_name not in (
+            "megatron_train",
+            "fsdp2_train",
+            "fsdp2_diffusion_train",
+        ):
+            raise ValueError("gpu_local NUMA affinity requires a Megatron or FSDP2 training strategy")
+        if not current_platform.is_cuda() or not self.worker_config.num_gpus_per_worker:
+            get_logger().warning(f"Skipping gpu_local NUMA affinity for {self.worker_name} without an NVIDIA GPU")
+            return
+
+        from roll.utils.numa import bind_worker_to_gpu
+
+        bind_worker_to_gpu(self.local_rank, self.worker_name)
 
     def __repr__(self):
         return f"{type(self).__name__}({self.worker_name})"

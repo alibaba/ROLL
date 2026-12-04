@@ -29,6 +29,13 @@ ROLL's configuration system is primarily composed of the following core componen
 - Device mapping (`device_mapping`)
 - Number of worker nodes (`world_size`)
 
+On Linux with NVIDIA GPUs, set `numa_affinity: gpu_local` on a Megatron or FSDP2 training role
+(for example, `actor_train` or `sft_train`) to bind its threads to CPUs near its assigned GPU.
+The worker uses NVML (the `nvidia-ml-py` Python package) to look up the GPU visible to CUDA
+and respects each thread's existing CPU mask. Memory placement continues to follow the operating system
+and allocator policies. Workers on the same NUMA node can share CPUs. The default is `none`.
+If topology is unavailable or a thread has no permitted local CPUs, the worker logs a warning and continues training.
+
 ### 3. PipelineConfig - Pipeline Configuration Class
 
 In RLVR scenarios, `RLVRConfig` inherits from `BaseConfig` and serves as the configuration class for specific tasks (other PipelineConfigs include AgenticConfig, DPOConfig, DistillConfig). It includes:
