@@ -101,6 +101,53 @@ def test_edge_cases():
     assert len(sampler) == 1
 
 
+def test_missing_domain_in_ratios():
+    # regression test: a domain named in domain_ratios but absent from the
+    # dataset used to come back during renormalization and crash __iter__
+    # with a ZeroDivisionError
+    dataset = MockDataset([{"domain": "a"}] * 10 + [{"domain": "b"}] * 10)
+    sampler = BatchStratifiedSampler(
+        dataset, domain_ratios={"a": 0.5, "b": 0.3, "c": 0.2}, batch_size=10, drop_last=True
+    )
+
+    batches = list(sampler)
+    assert len(batches) == len(sampler)
+    for batch in batches:
+        assert len(batch) == 10
+
+
+def test_missing_domain_ratios_renormalized():
+    dataset = MockDataset([{"domain": "a"}] * 10 + [{"domain": "b"}] * 10)
+    sampler = BatchStratifiedSampler(
+        dataset, domain_ratios={"a": 0.5, "b": 0.3, "c": 0.2}, batch_size=10, drop_last=True
+    )
+
+    assert "c" not in sampler.domain_ratios
+    assert "c" not in sampler.domain_batch_num
+    assert sampler.domain_ratios == pytest.approx({"a": 0.625, "b": 0.375})
+    assert sampler.domain_batch_num == {"a": 6, "b": 4}
+
+
+def test_missing_domain_batch_composition():
+    dataset = MockDataset([{"domain": "a", "id": i} for i in range(10)] + [{"domain": "b", "id": i} for i in range(10)])
+    sampler = BatchStratifiedSampler(
+        dataset, domain_ratios={"a": 0.5, "b": 0.3, "c": 0.2}, batch_size=10, drop_last=True
+    )
+
+    assert len(sampler) == 2
+    for batch in sampler:
+        domains = [dataset[i]["domain"] for i in batch]
+        counts = Counter(domains)
+        assert counts["a"] == 6
+        assert counts["b"] == 4
+
+
+def test_all_ratio_domains_missing():
+    dataset = MockDataset([{"domain": "x"}] * 5)
+    with pytest.raises(AssertionError):
+        BatchStratifiedSampler(dataset, domain_ratios={"a": 1}, batch_size=2)
+
+
 def test_data_integrity(sample_dataset):
     sampler = BatchStratifiedSampler(
         sample_dataset, domain_ratios={"a": 5, "b": 3, "c": 2}, batch_size=10, drop_last=False
