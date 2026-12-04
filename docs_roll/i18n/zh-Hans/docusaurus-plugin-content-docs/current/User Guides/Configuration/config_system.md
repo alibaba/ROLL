@@ -29,6 +29,8 @@ ROLL 的配置系统主要由以下几个核心组件构成：
 - 设备映射 (`device_mapping`)
 - 工作节点数量 (`world_size`)
 
+在 Linux/NVIDIA 上，可在 Megatron 或 FSDP2 训练角色（如 `actor_train` 或 `sft_train`）下设置 `numa_affinity: gpu_local`。Worker 通过 NVML（Python 包 `nvidia-ml-py`）查询 CUDA 实际可见 GPU 的邻近 CPU，再与每个线程已有的 CPU 范围取交集。内存分配沿用操作系统和分配器的策略。同一 NUMA 节点上的多个 worker 可以共享 CPU。默认值为 `none`。如果无法查询拓扑，或线程允许使用的 CPU 与本地 CPU 没有交集，worker 会记录警告并继续训练。
+
 ### 3. PipelineConfig - 流水线配置类
 
 在 RLVR 场景中，`RLVRConfig` 继承自 `BaseConfig`，作为具体的任务的配置类(其他PipelineConfig包括AgenticConfig、DPOConfig、DistillConfig)。它包含了：
