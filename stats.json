@@ -5531,5 +5531,20 @@
       "total": 281,
       "open": 53
     }
+  },
+  "2026-12-04": {
+    "stars": 3465,
+    "forks": 334,
+    "contributors": 62,
+    "commits": 507,
+    "issues": {
+      "total": 243,
+      "open": 106,
+      "fixRate": 56
+    },
+    "prs": {
+      "total": 283,
+      "open": 54
+    }
   }
 }
