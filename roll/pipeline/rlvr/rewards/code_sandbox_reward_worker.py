@@ -6,6 +6,7 @@ and compute rewards based on test case results.
 
 import asyncio
 import json
+import os
 import re
 import time
 import traceback
@@ -95,6 +96,9 @@ class CodeTester:
             "python": "from string import *\nfrom re import *\nfrom datetime import *\nfrom collections import *\nfrom heapq import *\nfrom bisect import *\nfrom copy import *\nfrom math import *\nfrom random import *\nfrom statistics import *\nfrom itertools import *\nfrom functools import *\nfrom operator import *\nfrom io import *\nfrom sys import *\nfrom json import *\nfrom builtins import *\nfrom typing import *\nimport string\nimport re\nimport datetime\nimport collections\nimport heapq\nimport bisect\nimport copy\nimport math\nimport random\nimport statistics\nimport itertools\nimport functools\nimport operator\nimport io\nimport sys\nimport json\nsys.setrecursionlimit(6*10**5)\nfrom typing import List, Dict, Any, Optional, Tuple\nfrom math import inf\n"
         }
         self.sandbox_url = sandbox_url
+        # Optional API key for a hosted SandboxFusion-compatible endpoint, sent as a Bearer token.
+        # Set it in the reward worker's system_envs to keep it out of code_url.
+        self.sandbox_api_key = os.getenv("CODE_SANDBOX_API_KEY")
         self.logger = get_logger()
 
     def check_format(self, prompt_id: str, text: str) -> Tuple[int, int]:
@@ -222,6 +226,8 @@ class CodeTester:
                         "Accept": "application/json",
                         "eagleeye-traceid": str(uuid.uuid4()),
                     }
+                    if self.sandbox_api_key:
+                        headers["Authorization"] = f"Bearer {self.sandbox_api_key}"
                     
                     async with session.post(self.sandbox_url, headers=headers, json=test_case) as response:
                         if response.status == 200:
