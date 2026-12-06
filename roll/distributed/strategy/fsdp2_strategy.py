@@ -1224,7 +1224,8 @@ class FSDP2StrategyBase(InferenceStrategy):
                     "moe_use_grouped_mm requires transformers>=5.2.0"
                 )
             layers = self._get_layers(model)
-            layers[0].mlp.experts.config._experts_implementation = "ep" if self.ep_enabled else "grouped_mm"
+            experts = next(layer.mlp.experts for layer in layers if hasattr(layer.mlp, "experts"))
+            experts.config._experts_implementation = "ep" if self.ep_enabled else "grouped_mm"
 
         return model
 
@@ -1430,7 +1431,7 @@ class FSDP2InferStrategy(FSDP2StrategyBase):
     def apply_moe_ep(self, model):
         layers = self._get_layers(model)
 
-        num_experts = layers[0].mlp.experts.num_experts
+        num_experts = next(layer.mlp.experts for layer in layers if hasattr(layer.mlp, "experts")).num_experts
         experts_plan = ExpertParallel(num_experts=num_experts)
         experts_mesh = self.moe_device_mesh["ep"]
         for layer in layers:
