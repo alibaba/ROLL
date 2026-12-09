@@ -139,10 +139,7 @@ class WanDiffusionAdapter(DiffusionAdapter):
             register_fsdp_forward_method(self.transformer, "_roll_forward_features")
 
         model_inputs = self._model_inputs(latents, prompt, timestep)
-        hidden_states = model_inputs["hidden_states"]
-        if hidden_states.ndim == 6:
-            hidden_states = hidden_states[:, 0]
-        batch_size, _, num_frames, height, width = hidden_states.shape
+        batch_size, num_frames, _, height, width = latents.shape
         patch_frames, patch_height, patch_width = self.transformer.config.patch_size
         tokens = self.transformer._roll_forward_features(**model_inputs)
         return tokens.transpose(1, 2).reshape(
@@ -195,13 +192,14 @@ class WanDiffusionAdapter(DiffusionAdapter):
             else timestep[:, 0] if timestep.ndim == 2 else timestep
         )
         if getattr(self.transformer, "uses_veomni_native_forward", False):
-            hidden_states = hidden_states.unsqueeze(1)
+            # One entry per sample: newer VeOmni treats a non-list tensor as a single sample.
+            samples = list(hidden_states.unsqueeze(1))
             return {
-                "latents": hidden_states,
-                "hidden_states": hidden_states,
-                "timestep": model_timestep.view(-1, 1),
-                "encoder_hidden_states": prompt["prompt_embeds"].unsqueeze(1),
-                "training_target": torch.zeros_like(hidden_states),
+                "latents": samples,
+                "hidden_states": samples,
+                "timestep": list(model_timestep.view(-1, 1)),
+                "encoder_hidden_states": list(prompt["prompt_embeds"].unsqueeze(1)),
+                "training_target": [torch.zeros_like(sample) for sample in samples],
             }
         return {
             "hidden_states": hidden_states,
