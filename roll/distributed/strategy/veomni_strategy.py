@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 from collections.abc import Collection
@@ -363,6 +364,9 @@ class VeOmniInferStrategy(FSDP2InferStrategy):
         ops_kwargs = _DIFFUSION_OPS_DEFAULTS.copy()
         ops_kwargs.update(strategy_config.get("ops_implementation", {}))
         ops_kwargs.setdefault("attn_implementation", attention_implementation)
+        # VeOmni >= 0.1.14 renamed swiglu_mlp_implementation to gated_mlp_implementation.
+        if "gated_mlp_implementation" in {field.name for field in dataclasses.fields(OpsImplementationConfig)}:
+            ops_kwargs.setdefault("gated_mlp_implementation", ops_kwargs.pop("swiglu_mlp_implementation"))
         self.model = build_foundation_model(
             config_path=model_path,
             weights_path=model_path,
