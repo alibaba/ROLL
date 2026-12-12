@@ -21,7 +21,7 @@ import torch.distributed as dist
 import torch.distributed.checkpoint as dcp
 from torch.distributed.checkpoint.state_dict import StateDictOptions, get_model_state_dict
 from torch.distributed.device_mesh import init_device_mesh, DeviceMesh
-from torch.distributed.fsdp import CPUOffloadPolicy, MixedPrecisionPolicy
+from torch.distributed.fsdp import CPUOffloadPolicy, MixedPrecisionPolicy, register_fsdp_forward_method
 from torch.distributed.tensor import DTensor, distribute_tensor, distribute_module, Shard
 from torch.distributed.tensor.parallel import parallelize_module, ParallelStyle
 from torch.distributed._functional_collectives import (
@@ -1465,6 +1465,12 @@ class FSDP2InferStrategy(FSDP2StrategyBase):
             offload_policy,
             self.ep_enabled,
         )
+
+        # Generation may call a wrapped model's children directly without invoking
+        # the FSDP2 root's forward (for example, PeftModel.generate or custom
+        # policies), leaving root-owned parameters sharded unless registered.
+        if callable(getattr(model, "generate", None)):
+            register_fsdp_forward_method(model, "generate")
 
         self.model = model
         if current_platform.is_npu():
