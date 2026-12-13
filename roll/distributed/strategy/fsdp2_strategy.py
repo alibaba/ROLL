@@ -2045,28 +2045,26 @@ class FSDP2TrainStrategy(FSDP2InferStrategy, TrainStrategy):
                     self._grad_accumulation_context() if not sync_boundary and not no_sync else contextlib.nullcontext()
                 )
 
-            with (
-                sync_context,
-                torch.autocast(
+            with sync_context:
+                with torch.autocast(
                     device_type=current_platform.device_type,
                     dtype=self.param_dtype,
-                ),
-            ):
-                with getattr(self, "model_fwd_context", contextlib.nullcontext()):
-                    logits = self._fsdp2_forward(
-                        input_ids=input_ids,
-                        attention_mask=attention_mask,
-                        position_ids=position_ids,
-                        forward_args=forward_args,
-                    )
+                ):
+                    with getattr(self, "model_fwd_context", contextlib.nullcontext()):
+                        logits = self._fsdp2_forward(
+                            input_ids=input_ids,
+                            attention_mask=attention_mask,
+                            position_ids=position_ids,
+                            forward_args=forward_args,
+                        )
 
-                loss, loss_reduced = loss_func(data, logits)
-                append_to_dict(metrics, loss_reduced)
+                    loss, loss_reduced = loss_func(data, logits)
+                    append_to_dict(metrics, loss_reduced)
 
-                if self.worker_config.apply_loss_scale:
-                    loss *= loss_scale
+                    if self.worker_config.apply_loss_scale:
+                        loss *= loss_scale
 
-                loss = loss / gradient_accumulation_steps
+                    loss = loss / gradient_accumulation_steps
 
                 with getattr(self, "model_bwd_context", contextlib.nullcontext()):
                     if self.scaler is not None:
