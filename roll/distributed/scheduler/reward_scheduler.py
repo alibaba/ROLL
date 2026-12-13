@@ -55,23 +55,53 @@ class RewardScheduler:
         grouped_data: Dict[str, DataProto] = data.group_by("domain")
 
         domain_rewards_refs: Dict[str, List[ray.ObjectRef]] = defaultdict(list)
-        for domain, reward_cluster in reward_clusters.items():
-            if domain not in grouped_data.keys():
-                continue
-            domain_rewards_refs[domain].extend(
-                reward_cluster.compute_rewards(data=grouped_data[domain], blocking=False)
-            )
-
         rewards_list: List[DataProto] = []
-        for domain, domain_rewards_ref in domain_rewards_refs.items():
-            # 各reward的输出schema要求一致
-            # reward worker compute_rewards 接口返回结果保序
-            if domain not in grouped_data.keys():
-                continue
-            data = await asyncio.gather(*[ref.obj_ref for ref in domain_rewards_ref])
-            domain_rewards: DataProto = DataProto.concat(data)
-            domain_rewards.batch["prompt_id"] = grouped_data[domain].batch["prompt_id"]
-            rewards_list.append(domain_rewards)
+        completed_domains: List[str] = []
+        current_domain: Optional[str] = None
+        try:
+            for domain, reward_cluster in reward_clusters.items():
+                if domain not in grouped_data.keys():
+                    continue
+                current_domain = domain
+                domain_rewards_refs[domain].extend(
+                    reward_cluster.compute_rewards(data=grouped_data[domain], blocking=False)
+                )
+
+            for domain, domain_rewards_ref in list(domain_rewards_refs.items()):
+                # 各reward的输出schema要求一致
+                # reward worker compute_rewards 接口返回结果保序
+                if domain not in grouped_data.keys():
+                    continue
+                current_domain = domain
+                data = await asyncio.gather(*[ref.obj_ref for ref in domain_rewards_ref])
+                domain_rewards: DataProto = DataProto.concat(data)
+                domain_rewards.batch["prompt_id"] = grouped_data[domain].batch["prompt_id"]
+                rewards_list.append(domain_rewards)
+                completed_domains.append(domain)
+                del domain_rewards_refs[domain]
+        except BaseException as exc:
+            # Cancel and drain every ref that was dispatched but not collected,
+            # so a failed domain does not leave sibling reward tasks running
+            # in the background. Completed domains are named in the log; the
+            # partial rewards cannot be returned because the caller unions
+            # them with the full batch and expects matching batch sizes.
+            remaining_refs = [ref.obj_ref for refs in domain_rewards_refs.values() for ref in refs]
+            _, pending_refs = (
+                ray.wait(remaining_refs, num_returns=len(remaining_refs), timeout=0) if remaining_refs else ([], [])
+            )
+            for obj_ref in pending_refs:
+                try:
+                    ray.cancel(obj_ref, force=False)
+                except Exception as cancel_exc:
+                    logger.warning(f"Failed to cancel reward task for domain={current_domain}: {cancel_exc}")
+            if remaining_refs:
+                await asyncio.gather(*remaining_refs, return_exceptions=True)
+            logger.error(
+                f"Reward computation failed for domain={current_domain}, "
+                f"completed domains={completed_domains}, "
+                f"cancelled {len(pending_refs)} remaining reward task(s): {exc}"
+            )
+            raise
 
         rewards = DataProto.concat(rewards_list)
 
