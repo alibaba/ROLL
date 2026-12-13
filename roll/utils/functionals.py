@@ -783,7 +783,20 @@ def expand_to_token_level(data: "DataProto"):
     eos_mask_idx = torch.argmax(position_ids * attention_mask, dim=-1)  # (bsz,)
     token_level_rewards = torch.zeros_like(attention_mask, dtype=response_level_rewards.dtype)  # (bsz, seqlen)
 
-    token_level_rewards[torch.arange(batch_size), eos_mask_idx] = response_level_rewards
+    if "response_mask" in data.batch.keys():
+        # Place the episode reward on the last valid assistant token. Trailing
+        # non-assistant tokens (e.g. a terminal observation, or truncation
+        # inside an observation turn) have response_mask == 0, so putting the
+        # reward on the last attended token would let the later
+        # token_level_rewards * response_mask zero out the whole reward.
+        valid_response = (data.batch["response_mask"] == 1) & (attention_mask == 1)
+        has_valid_response = valid_response.any(dim=-1)
+        # Index of the last valid response token per row (0 if there is none).
+        last_response_idx = valid_response.shape[-1] - 1 - torch.argmax(valid_response.flip(dims=[-1]).int(), dim=-1)
+        rows = torch.arange(batch_size, device=attention_mask.device)[has_valid_response]
+        token_level_rewards[rows, last_response_idx[has_valid_response]] = response_level_rewards[has_valid_response]
+    else:
+        token_level_rewards[torch.arange(batch_size), eos_mask_idx] = response_level_rewards
 
     # select the response part
     token_level_rewards = token_level_rewards[:, 1:]
