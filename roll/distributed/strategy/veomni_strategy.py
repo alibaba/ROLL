@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 from collections.abc import Collection
@@ -130,7 +131,9 @@ def _initialize_veomni_parallel_state(strategy_config: dict[str, Any]) -> Simple
         ),
         "extra_parallel_names": ("ep",),
     }
-    parallel_state.init_parallel_state(**init_kwargs)
+    # VeOmni >= 0.1.13 renamed init_parallel_state to _init_parallel_state with the same keyword arguments.
+    init_parallel_state = getattr(parallel_state, "init_parallel_state", None) or parallel_state._init_parallel_state
+    init_parallel_state(**init_kwargs)
 
     ps = parallel_state.get_parallel_state()
     return SimpleNamespace(
@@ -361,6 +364,9 @@ class VeOmniInferStrategy(FSDP2InferStrategy):
         ops_kwargs = _DIFFUSION_OPS_DEFAULTS.copy()
         ops_kwargs.update(strategy_config.get("ops_implementation", {}))
         ops_kwargs.setdefault("attn_implementation", attention_implementation)
+        # VeOmni >= 0.1.14 renamed swiglu_mlp_implementation to gated_mlp_implementation.
+        if "gated_mlp_implementation" in {field.name for field in dataclasses.fields(OpsImplementationConfig)}:
+            ops_kwargs.setdefault("gated_mlp_implementation", ops_kwargs.pop("swiglu_mlp_implementation"))
         self.model = build_foundation_model(
             config_path=model_path,
             weights_path=model_path,
@@ -371,7 +377,11 @@ class VeOmniInferStrategy(FSDP2InferStrategy):
         )
         # Match FSDP2's component-initialization switch when prompt tensors are supplied externally.
         if strategy_config.get("init_tokenizer_processor", True):
-            from veomni.models.loader import MODEL_CONFIG_REGISTRY, MODELING_REGISTRY
+            # VeOmni >= 0.1.14 exports the registries from veomni.models instead of veomni.models.loader.
+            try:
+                from veomni.models import MODEL_CONFIG_REGISTRY, MODELING_REGISTRY
+            except ImportError:
+                from veomni.models.loader import MODEL_CONFIG_REGISTRY, MODELING_REGISTRY
 
             condition_model_type = self.model.config.condition_model_type
             condition_config = MODEL_CONFIG_REGISTRY[condition_model_type]().from_pretrained(
