@@ -318,6 +318,16 @@ class McaModelConfig(TransformerConfig, PretrainedConfig):
     )
 
     def __post_init__(self):
+        from mcore_adapter.platforms import current_platform
+
+        if current_platform.is_npu():
+            from megatron_adaptor.utils.args_utils import get_full_args
+
+            # Dataclass subclasses bypass MegatronAdaptor's patched base __init__.
+            for name, value in vars(get_full_args()).items():
+                if not hasattr(self, name):
+                    setattr(self, name, value)
+
         if self.virtual_pipeline_model_parallel_size is None and self.overlap_p2p_comm:
             self.overlap_p2p_comm = False
             logger.warning("Non-interleaved pipeline parallelism does not support overlapping p2p communication!")

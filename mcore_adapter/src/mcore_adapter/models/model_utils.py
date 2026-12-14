@@ -112,6 +112,9 @@ class RMSNorm(nn.Module):
 class _McaLoraLogitsHelper(torch.autograd.Function):
     @staticmethod
     def forward(ctx, logits: "torch.Tensor"):
+        # Megatron's vocabulary-parallel loss can mutate FP32 logits in place.
+        if logits.device.type == "npu" and logits.dtype == torch.float32:
+            return logits.clone()
         return logits
 
     @staticmethod
