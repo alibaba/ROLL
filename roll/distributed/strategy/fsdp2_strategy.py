@@ -1242,6 +1242,9 @@ class FSDP2StrategyBase(InferenceStrategy):
 
     @staticmethod
     def _validate_ulysses_compat(config, cp_size: int):
+        if cp_size == 1:
+            return
+
         try:
             num_attention_heads, num_key_value_heads = (
                 config.num_attention_heads,
