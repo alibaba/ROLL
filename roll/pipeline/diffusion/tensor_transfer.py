@@ -175,8 +175,10 @@ class TensorTransferGroup:
             tgt_rank = tgt_rank_by_layout[layout]
             src_device = self.src_cluster.rank2devices[src_rank][0]
             tgt_device = self.tgt_cluster.rank2devices[tgt_rank][0]
+            # Without tensor IPC, a same-device pair uses the collective route like a cross-device pair.
             same_gpu = (
-                src_device["node_rank"] == tgt_device["node_rank"]
+                current_platform.supports_tensor_ipc
+                and src_device["node_rank"] == tgt_device["node_rank"]
                 and src_device["gpu_rank"] == tgt_device["gpu_rank"]
             )
             routes.append(
