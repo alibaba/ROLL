@@ -82,7 +82,7 @@ class GenevalScorer:
             image = self._image
             if mask is not None:
                 image = Image.composite(self._image, self._blank, Image.fromarray(mask))
-            image = image.crop(box[:4])
+            image = image.crop(tuple(float(x) for x in box[:4]))
             return (self._transform(image), 0)
 
     def _color_classification(self, image: Image.Image, bboxes, classname: str) -> List[str]:

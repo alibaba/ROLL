@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import copy
 import gc
 import os
@@ -21,13 +22,30 @@ from roll.distributed.executor.worker import Worker
 from roll.distributed.scheduler.protocol import DataProto
 from roll.distributed.strategy.strategy import InferenceStrategy
 from roll.platforms import current_platform
-from roll.third_party.vllm_omni import create_async_llm_omni
+from roll.third_party.vllm_omni import create_async_llm_omni, vllm_omni_at_least
 from roll.datasets.collator import collate_fn_to_dict_list
 from roll.utils.logging import get_logger
 from roll.utils.offload_states import OffloadStateType
 
 
 logger = get_logger()
+
+
+@contextlib.contextmanager
+def _vllm_omni_master_port_env(master_port: int):
+    # vllm_omni>=0.31 takes the master port from MASTER_PORT before the explicit config value.
+    if not vllm_omni_at_least(0, 31):
+        yield
+        return
+    prev_master_port = os.environ.get("MASTER_PORT")
+    os.environ["MASTER_PORT"] = str(master_port)
+    try:
+        yield
+    finally:
+        if prev_master_port is None:
+            os.environ.pop("MASTER_PORT", None)
+        else:
+            os.environ["MASTER_PORT"] = prev_master_port
 
 
 def create_sampling_params_for_vllm_omni(gen_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -114,10 +132,11 @@ class VllmOmniStrategy(InferenceStrategy):
             getattr(self.worker, "rank", None),
         )
 
-        self.model = await create_async_llm_omni(
-            resource_placement_groups=self.worker_config.resource_placement_groups,
-            **omni_config,
-        )
+        with _vllm_omni_master_port_env(omni_config["master_port"]):
+            self.model = await create_async_llm_omni(
+                resource_placement_groups=self.worker_config.resource_placement_groups,
+                **omni_config,
+            )
         logger.info(
             "vllm_omni initialize debug: engine_type=%s, wrapped_engine_type=%s",
             type(self.model).__name__,

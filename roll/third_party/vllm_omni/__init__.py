@@ -15,12 +15,19 @@ def _get_vllm_omni_module():
     return vllm_omni
 
 
+def vllm_omni_at_least(major: int, minor: int) -> bool:
+    return tuple(_get_vllm_omni_module().__version_tuple__[:2]) >= (major, minor)
+
+
 def _install_vllm_omni_custom_output_patch() -> None:
     module = _get_vllm_omni_module()
     if getattr(module, _CUSTOM_OUTPUT_PATCH_SENTINEL, False):
         return
 
-    from vllm_omni.entrypoints.async_omni_diffusion import AsyncOmniDiffusion
+    try:
+        from vllm_omni.entrypoints.async_omni_diffusion import AsyncOmniDiffusion
+    except ImportError:
+        return
     from vllm_omni.outputs import OmniRequestOutput
 
     async def patched_generate_batch(
@@ -107,7 +114,8 @@ def assert_vllm_omni_version(expected_version: str = EXPECTED_VLLM_OMNI_VERSION)
 
 def _configure_cuda_allocator_for_vllm_omni() -> None:
     os.environ["PYTORCH_CUDA_ALLOC_CONF"] = ""
-    current_platform.memory._set_allocator_settings("expandable_segments:False")
+    if hasattr(current_platform.memory, "_set_allocator_settings"):
+        current_platform.memory._set_allocator_settings("expandable_segments:False")
 
 
 async def create_async_llm_omni(resource_placement_groups: List[Dict], **kwargs: Any):

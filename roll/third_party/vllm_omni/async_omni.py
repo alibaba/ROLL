@@ -7,6 +7,7 @@ import uuid
 from dataclasses import asdict, is_dataclass
 from typing import Any, Dict, Iterable, List, Sequence
 
+from roll.third_party.vllm_omni import vllm_omni_at_least
 from roll.utils.logging import get_logger
 
 
@@ -239,6 +240,9 @@ class CustomAsyncOmni:
             prompt = [{"prompt_ids": prompt}]
         elif isinstance(prompt, dict) and "prompt_ids" in prompt:
             prompt = [prompt]
+        # vllm_omni>=0.31 diffusion stages accept a single prompt per request.
+        if vllm_omni_at_least(0, 31) and isinstance(prompt, list) and len(prompt) == 1:
+            prompt = prompt[0]
 
         final_output = None
         async for output in self._engine.generate(
@@ -263,6 +267,10 @@ class CustomAsyncOmni:
             inner_custom_output = getattr(request_output, "custom_output", None)
             if isinstance(inner_custom_output, dict) and inner_custom_output:
                 custom_output = inner_custom_output
+
+        if not custom_output and vllm_omni_at_least(0, 31):
+            metadata = (getattr(final_output, "multimodal_output", None) or {}).get("metadata") or {}
+            custom_output = metadata.get("roll")
 
         if isinstance(custom_output, dict) and custom_output:
             return custom_output
@@ -329,15 +337,29 @@ class CustomAsyncOmni:
 
     async def sleep(self, level: int = 1):
         logger.info("CustomAsyncOmni sleep: level=%s direct engine sleep", level)
-        await self._run_engine_control("sleep", level)
+        await self._run_engine_control("sleep", level=level)
 
     async def wake_up(self):
         logger.info("CustomAsyncOmni wake_up: direct engine wake_up tags=None (restore all)")
         await self._run_engine_control("wake_up", None)
 
+    async def _mark_frontend_awake(self):
+        # vllm_omni>=0.31 gates generate() on frontend sleep state that only AsyncOmni.wake_up clears.
+        if not vllm_omni_at_least(0, 31):
+            return
+        engine = self._engine
+        engine._stage_sleeping_tags = {}
+        engine._sleeping_tags = set()
+        engine._level2_sleeping = False
+        if not getattr(engine, "_hold_admission_until_resume", False):
+            async with engine._pause_cond:
+                engine._paused = False
+                engine._pause_cond.notify_all()
+
     async def process_weights_after_loading(self):
         logger.info("CustomAsyncOmni process_weights_after_loading: dispatch to diffusion stage")
         await self._run_diffusion_stage_rpc("process_weights_after_loading")
+        await self._mark_frontend_awake()
 
     async def setup_collective_group(self, *args, **kwargs):
         logger.info(

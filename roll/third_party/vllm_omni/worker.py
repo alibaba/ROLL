@@ -9,9 +9,11 @@ from typing import Iterable, Optional, Tuple
 
 import torch
 from torch.distributed.tensor import DTensor
+from vllm_omni.diffusion.worker import diffusion_worker as _omni_diffusion_worker
 from vllm_omni.diffusion.worker.diffusion_worker import CustomPipelineWorkerExtension
 from vllm_omni.lora.request import LoRARequest
 
+from roll.third_party.vllm_omni import vllm_omni_at_least
 from roll.utils.collective import collective
 from roll.utils.constants import DIFFUSION_LORA_ADAPTER_STAGING_DIR
 from roll.utils.cuda_ipc_utils import MultiprocessingSerializer
@@ -20,6 +22,22 @@ from roll.utils.send_recv_utils import monkey_patch_torch_reductions, named_tens
 
 
 logger = get_logger()
+
+
+def _sleep_mode_allocator():
+    try:
+        from vllm.device_allocator import get_mem_allocator_instance
+    except ImportError:
+        # vLLM releases without the platform factory only have the CUDA allocator.
+        from vllm.device_allocator.cumem import CuMemAllocator
+
+        return CuMemAllocator.get_instance()
+    return get_mem_allocator_instance()
+
+
+# vllm_omni 0.31 hardcodes CuMemAllocator for sleep mode.
+if hasattr(_omni_diffusion_worker, "_get_cumem_allocator_class"):
+    _omni_diffusion_worker._get_cumem_allocator_class = lambda: type(_sleep_mode_allocator())
 
 
 def _normalize_peft_config(peft_config: dict) -> dict:
@@ -280,8 +298,15 @@ class VllmOmniColocateWorkerExtension(CustomPipelineWorkerExtension):
                 self.rank, len(loaded_params),
             )
             return None
-        result = super().load_weights(weights)
-        return result
+        parent_load_weights = getattr(super(), "load_weights", None)
+        if parent_load_weights is not None:
+            return parent_load_weights(weights)
+        pipeline_components = {"transformer", "vae", "text_encoder"}
+        prefixed = (
+            (name if name.split(".", 1)[0] in pipeline_components else f"transformer.{name}", weight)
+            for name, weight in weights
+        )
+        return pipeline.load_weights(prefixed)
 
     def load_states(self):
         # Diffusion worker uses wake_up/sleep for load/offload semantics.
@@ -519,6 +544,13 @@ class VllmOmniColocateWorkerExtension(CustomPipelineWorkerExtension):
         peft_config_with_type = dict(peft_config)
         peft_config_with_type.setdefault("peft_type", "LORA")
         peft_config_with_type.setdefault("base_model_name_or_path", "")
+        # Tensor keys are renamed to_out.0 -> to_out above; vllm_omni>=0.31 matches layers by target_modules.
+        target_modules = peft_config_with_type.get("target_modules")
+        if vllm_omni_at_least(0, 31):
+            if isinstance(target_modules, str) and not target_modules.startswith("(") and "," in target_modules:
+                target_modules = [t.strip() for t in target_modules.split(",")]
+            if isinstance(target_modules, list) and "to_out.0" in target_modules and "to_out" not in target_modules:
+                peft_config_with_type["target_modules"] = target_modules + ["to_out"]
         config_json = json.dumps(peft_config_with_type, indent=2, default=str)
 
         self._save_lora_adapter_to_disk(lora_dir, peft_config, config_json)
@@ -557,9 +589,7 @@ class VllmOmniColocateWorkerExtension(CustomPipelineWorkerExtension):
             # Later calls reuse the existing wrappers and allocate no GPU
             # memory, so entering the pool again would only churn MemPools.
             return self.add_lora(lora_request)
-        from vllm.device_allocator.cumem import CuMemAllocator
-
-        allocator = CuMemAllocator.get_instance()
+        allocator = _sleep_mode_allocator()
         # use_memory_pool(tag) creates a new MemPool and overwrites
         # allocator_and_pools[tag]; vLLM keeps those refs alive to dodge a
         # PyTorch GC bug (pytorch#146431), so keep the replaced entry (the
