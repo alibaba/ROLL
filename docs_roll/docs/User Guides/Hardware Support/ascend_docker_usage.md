@@ -1,57 +1,22 @@
 # ROLL on Ascend NPU with Docker
 
-Last updated: 08/18/2026.
+Last updated: 12/15/2026.
 
-## Quick Reference
+## Choose an image
 
-- ROLL repository: [alibaba/ROLL](https://github.com/alibaba/ROLL)
-- Ascend usage guide: [ROLL x Ascend](ascend_usage.md)
-- Ascend NPU examples: [Ascend NPU Examples](ascend_npu_examples.md)
-- Available pre-built images: [ROLL images on Quay](https://quay.io/repository/ascend/roll?tab=tags)
-- Issue tracker: [GitHub Issues](https://github.com/alibaba/ROLL/issues)
+Each Dockerfile uses a hardware-specific CANN 9.2.0 base image with Python 3.12.
 
----
+| Hardware | Dockerfile | Base OS | Wheel variant |
+| --- | --- | --- | --- |
+| A2 | `docker/Dockerfile.A2` | Ubuntu 22.04 | 910b |
+| A3 | `docker/Dockerfile.A3` | openEuler 24.03 | a3 |
+| A5 (950DT) | `docker/Dockerfile.A5` | Ubuntu 22.04 | 950 |
 
-## ROLL NPU Image
+All three images install shared dependencies from `requirements_torch2100_vllm_npu.txt`, then run `docker/install_ascend_wheels.sh` to install device-specific vLLM-Ascend 0.30.0.post2 and FLA 26.11.0 wheels. A3 uses openEuler for glibc 2.38. See the [installation guide](ascend_usage.md) for manual setup.
 
-The ROLL Ascend NPU images provide the runtime and Python dependencies required to run ROLL on Huawei Ascend training-series NPUs. Use a pre-built image when possible. Build from `Dockerfile.A2` or `Dockerfile.A3` when you need to customize the image or rebuild it locally.
+Installation and device labels were checked for all three variants. A3 and A5 hardware testing is pending.
 
-The Dockerfiles currently cover Atlas 900 A2 and A3 training-series devices.
-
----
-
-## Supported Tags and Dockerfile Links
-
-| Hardware | Local tag | Pre-built image | Dockerfile | Base image |
-|---|---|---|---|---|
-| Atlas 900 A2 PODc / Ascend 910B1 | `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` | `quay.io/ascend/roll:main-a2` | [`docker/Dockerfile.A2`](https://github.com/alibaba/ROLL/blob/main/docker/Dockerfile.A2) | `quay.io/ascend/cann:9.1.0-910b-ubuntu22.04-py3.12-devel` |
-| Atlas 900 A3 PODc / Ascend 910_9391 | `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12` | `quay.io/ascend/roll:main-a3` | [`docker/Dockerfile.A3`](https://github.com/alibaba/ROLL/blob/main/docker/Dockerfile.A3) | `quay.io/ascend/cann:9.1.0-a3-ubuntu22.04-py3.12-devel` |
-
----
-
-## Image Contents
-
-| Component | Version |
-|---|---|
-| CANN | 9.1.0 |
-| Python | 3.12 |
-| PyTorch | 2.10.0 |
-| torch-npu | 2.10.0.post4 |
-| vLLM | 0.23.0 |
-| vLLM-Ascend | 0.23.0rc1 |
-| Transformers | 4.57.6 |
-| triton-ascend | 3.2.1 |
-
----
-
-## Supported Hardware
-
-| Hardware | SOC_VERSION | Docker support |
-|---|---|---|
-| Atlas 900 A2 PODc / Ascend 910B1 | `ascend910b1` | Supported by `Dockerfile.A2` and `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` |
-| Atlas 900 A3 PODc / Ascend 910_9391 | `ascend910_9391` | Supported by `Dockerfile.A3` and `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12` |
-
-Host requirements for the A2/A3 Docker images:
+Host requirements
 
 | Item | Requirement |
 |---|---|
@@ -63,62 +28,13 @@ Host requirements for the A2/A3 Docker images:
 
 ## Quick Start
 
-### Get the Image
-
-Pull the image that matches the target hardware and apply the local tag used by the commands below:
-
-For Atlas 900 A2 PODc:
+Run the command for your hardware from the repository root.
 
 ```bash
-docker pull quay.io/ascend/roll:main-a2
-docker tag quay.io/ascend/roll:main-a2 roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12
+docker build -f docker/Dockerfile.A2 -t roll:cann9.2-a2 .
+docker build -f docker/Dockerfile.A3 -t roll:cann9.2-a3 .
+docker build -f docker/Dockerfile.A5 -t roll:cann9.2-a5 .
 ```
-
-For Atlas 900 A3 PODc:
-
-```bash
-docker pull quay.io/ascend/roll:main-a3
-docker tag quay.io/ascend/roll:main-a3 roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12
-```
-
-### Build the Image
-
-Clone the repository before building from a Dockerfile:
-
-```bash
-git clone https://github.com/alibaba/ROLL.git
-cd ROLL
-```
-
-Build for Atlas 900 A2 PODc:
-
-```bash
-docker build -f docker/Dockerfile.A2 -t roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12 .
-```
-
-Build for Atlas 900 A3 PODc:
-
-```bash
-docker build -f docker/Dockerfile.A3 -t roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 .
-```
-
-The build compiles vLLM and vLLM-Ascend from source. Reserve at least 50 GB of disk space and ensure that the build host has network access to the required package and source repositories.
-
-To override the SOC version explicitly:
-
-```bash
-# A2
-docker build -f docker/Dockerfile.A2 \
-    --build-arg SOC_VERSION=ascend910b1 \
-    -t roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12 .
-
-# A3
-docker build -f docker/Dockerfile.A3 \
-    --build-arg SOC_VERSION=ascend910_9391 \
-    -t roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 .
-```
-
----
 
 ## Run Container
 
@@ -149,11 +65,11 @@ docker run -dit \
     -v /path/to/data:/path/to/data \
     --ipc=host \
     --net=host \
-    roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12 \
+    roll:cann9.2-a2_npu2.10.0.post4-910b-ubuntu22.04-py3.12 \
     /bin/bash
 ```
 
-For A3, use `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12`, change the container name, and add the available device files. A full 16-NPU A3 node also requires `/dev/davinci8` through `/dev/davinci15`:
+For A3, use `roll:cann9.2-a3_npu2.10.0.post4-a3-ubuntu22.04-py3.12`, change the container name, and add the available device files. A full 16-NPU A3 node also requires `/dev/davinci8` through `/dev/davinci15`:
 
 ```bash
 docker run -dit \
@@ -188,7 +104,7 @@ docker run -dit \
     -v /path/to/data:/path/to/data \
     --ipc=host \
     --net=host \
-    roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 \
+    roll:cann9.2-a3_npu2.10.0.post4-a3-ubuntu22.04-py3.12 \
     /bin/bash
 ```
 
@@ -227,7 +143,7 @@ python -c "import vllm_ascend; print('vllm_ascend available')"
 
 ## Run ROLL Pipeline on Ascend NPU
 
-ROLL's Ascend NPU examples use **FSDP2** as the training backend. Megatron-LM is not supported by the current Ascend setup. Before launching a pipeline, update the model paths and set `device_mapping` according to the NPU topology.
+This example uses FSDP2. Set the model paths and adjust `device_mapping` to the available NPUs.
 
 Example RLVR pipeline:
 
@@ -244,7 +160,6 @@ The repository also includes `qwen3_30b_rlvr_fsdp2.yaml` and `run_rlvr_pipeline.
 ## Notes
 
 - Install a compatible Ascend NPU driver on the host before starting the container.
-- The A2/A3 Docker images are based on Ubuntu 22.04 and Python 3.12.
 - If `vLLM-Ascend` cannot be imported, reload the Ascend environment inside the container:
 
   ```bash

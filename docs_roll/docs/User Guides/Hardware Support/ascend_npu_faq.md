@@ -1,6 +1,8 @@
 # Ascend NPU FAQ
 
-Last updated: 08/17/2026.
+Last updated: 12/15/2026.
+
+If the host sees the NPUs but `npu-smi info` returns `-8020` in Docker, check device allocation, driver mounts and container permissions. The A2 validation host used its existing `--privileged` configuration. This grants broad host access. Follow your cluster’s device policy.
 
 This document compiles common issues encountered when running ROLL on Huawei Ascend NPU and their solutions.
 
@@ -49,12 +51,7 @@ These commands are automatically added to `/root/.bashrc` during the Docker imag
 
 **Symptom:** Errors like `SOC_VERSION not supported` or `Ascend device not found` during vLLM-Ascend installation or runtime.
 
-**Solution:** Make sure you are using the correct pre-built image for your hardware:
-
-- **Atlas 900 A2 PODc** → Use `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12` (`ascend910b1`)
-- **Atlas 900 A3 PODc** → Use `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12` (`ascend910_9391`)
-
-The current repository includes `docker/Dockerfile.A2` and `docker/Dockerfile.A3` for building custom images. If you maintain a custom image, ensure its SOC version matches the target hardware.
+Choose the matching [Dockerfile](ascend_docker_usage.md). For manual installation, run `bash docker/install_ascend_wheels.sh a2`, substituting `a3` or `a5` as needed. The standard PyPI wheel targets A2. A3 requires glibc 2.38 or later.
 
 ### Disable FRACTAL_NZ Mode
 
@@ -82,14 +79,7 @@ export VLLM_ASCEND_ENABLE_NZ=0
 
 ### triton Import Error
 
-**Symptom:** `import triton` fails or conflicts with `triton-ascend`.
-
-**Solution:** The pre-built Ascend images use `triton-ascend` instead of the standard `triton` package. If you accidentally installed the wrong triton package, fix it with:
-
-```bash
-pip uninstall -y triton triton-ascend
-pip install triton-ascend==3.2.1 --extra-index-url https://mirrors.huaweicloud.com/ascend/repos/pypi
-```
+Follow the [installation guide](ascend_usage.md) in a fresh Python 3.12 environment with pip 25.0.1. Install `triton==3.6.0` before `triton-ascend==3.6.0.post2`. They overwrite shared files. Reversing the order can cause `TypeError: 'function' object is not subscriptable` during warmup.
 
 ## Training Configuration
 
@@ -284,10 +274,10 @@ To make it persistent, add the following line to `/etc/security/limits.conf` ins
 
 **Solution:**
 
-1. Ensure CANN and the Ascend software stack are compatible. The current ROLL A2/A3 images use CANN 9.1.0, PyTorch 2.10.0, torch-npu 2.10.0.post4, vLLM 0.23.0, and vLLM-Ascend v0.23.0rc1.
+1. Check the hardware and CANN version against the [Docker guide](ascend_docker_usage.md).
 2. Check that the SOC version matches your hardware.
 3. Adjust vLLM parameters such as `gpu_memory_utilization` and `max_model_len` in your config.
-4. Verify that `triton-ascend` is installed (not `triton`), as the wrong triton backend can cause kernel compilation fallbacks.
+4. Check the Triton installation order.
 
 ## Disclaimer
 
