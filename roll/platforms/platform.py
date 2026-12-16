@@ -177,6 +177,11 @@ class Platform:
         return {}
 
     @classmethod
+    def get_hf_device_map_kwargs(cls, device_map) -> dict:
+        """Return the from_pretrained device placement kwargs for a non-trainable HF model."""
+        return {"device_map": device_map}
+
+    @classmethod
     def get_vllm_worker_class(cls):
         """Return the custom vLLM WorkerWrapper class used in Ray."""
         raise NotImplementedError
