@@ -113,3 +113,30 @@ def test_data_integrity(sample_dataset):
     original_ids = set(range(len(sample_dataset)))
     used_ids = set(all_samples)
     assert used_ids.issuperset(original_ids)
+
+def test_empty_domain_is_not_resurrected():
+    data = [{"domain": "a"}] * 10 + [{"domain": "b"}] * 10
+    sampler = BatchStratifiedSampler(MockDataset(data), domain_ratios={"a": 1, "b": 1, "c": 1}, batch_size=10)
+    assert sampler.domain_ratios == {"a": 0.5, "b": 0.5}
+    assert sampler.domain_batch_num == {"a": 5, "b": 5}
+    batches = list(sampler)
+    assert len(batches) == 2
+    assert all(len(batch) == 10 for batch in batches)
+
+
+def test_domain_too_small_for_a_batch_slot_is_dropped():
+    data = [{"domain": "a"}] * 10 + [{"domain": "b"}] * 10
+    sampler = BatchStratifiedSampler(MockDataset(data), domain_ratios={"a": 1, "b": 99}, batch_size=10)
+    assert sampler.domain_ratios == {"b": 1.0}
+    assert sampler.domain_batch_num == {"b": 10}
+    batches = list(sampler)
+    assert len(batches) == 1
+    assert all(data[i]["domain"] == "b" for i in batches[0])
+
+
+def test_more_domains_than_batch_slots():
+    data = [{"domain": "a"}] * 10 + [{"domain": "b"}] * 10
+    sampler = BatchStratifiedSampler(MockDataset(data), domain_ratios={"a": 1, "b": 1}, batch_size=1, drop_last=False)
+    assert sum(sampler.domain_batch_num.values()) == 1
+    assert all(num > 0 for num in sampler.domain_batch_num.values())
+    assert all(len(batch) == 1 for batch in sampler)

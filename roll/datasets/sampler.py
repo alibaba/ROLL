@@ -22,32 +22,48 @@ class BatchStratifiedSampler(Sampler):
         self.batch_size = batch_size
         self.drop_last = drop_last
         self.domain_ratios = copy.deepcopy(domain_ratios)
-        sum_values = sum(domain_ratios.values())
 
         # 按domain分组样本索引
         self.domain_indices = defaultdict(list)
         for idx in range(len(dataset)):
-            self.domain_indices[dataset[idx]["domain"]].append(idx)
+            domain = dataset[idx]["domain"]
+            if domain in self.domain_ratios:
+                self.domain_indices[domain].append(idx)
         for key in list(self.domain_ratios.keys()):
             if len(self.domain_indices[key]) == 0:
                 del self.domain_indices[key], self.domain_ratios[key]
                 print(f"{key} is empty, delete in sampling.")
+        assert self.domain_ratios, "No domain in domain_ratios has any samples."
 
         domain_indices_count = {key: len(value) for key, value in self.domain_indices.items()}
         print(f"domain_indices count: {domain_indices_count}")
 
-        self.domain_ratios = {key: value / sum_values for key, value in domain_ratios.items()}
-        # 计算每个domain在每个batch中的样本数
-        self.domain_batch_num = {}
-        accumulated = 0
-        domain_list = list(self.domain_ratios.keys())
-
-        for i, domain in enumerate(domain_list):
-            if i == len(domain_list) - 1:
-                self.domain_batch_num[domain] = batch_size - accumulated
-            else:
-                self.domain_batch_num[domain] = int(self.domain_ratios[domain] * batch_size)
-                accumulated += self.domain_batch_num[domain]
+        # Normalize over the domains that survived pruning, and drop any
+        # domain too small to claim a slot in a batch. Keeping a zero-slot
+        # domain would divide by its batch count below and in __iter__.
+        while True:
+            sum_values = sum(self.domain_ratios.values())
+            assert sum_values > 0, "Domain ratios must sum to a positive value."
+            normalized = {key: value / sum_values for key, value in self.domain_ratios.items()}
+            # 计算每个domain在每个batch中的样本数
+            domain_batch_num = {}
+            accumulated = 0
+            domain_list = list(normalized.keys())
+            for i, domain in enumerate(domain_list):
+                if i == len(domain_list) - 1:
+                    domain_batch_num[domain] = batch_size - accumulated
+                else:
+                    domain_batch_num[domain] = int(normalized[domain] * batch_size)
+                    accumulated += domain_batch_num[domain]
+            zero_domains = [domain for domain, num in domain_batch_num.items() if num <= 0]
+            if not zero_domains:
+                self.domain_ratios = normalized
+                self.domain_batch_num = domain_batch_num
+                break
+            for domain in zero_domains:
+                print(f"{domain} gets no slot in a batch of {batch_size}, delete in sampling.")
+                del self.domain_indices[domain], self.domain_ratios[domain]
+            assert self.domain_ratios, "No domain can claim a slot in a batch."
 
         assert (
             sum(self.domain_batch_num.values()) == batch_size
