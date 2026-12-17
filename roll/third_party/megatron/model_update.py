@@ -19,7 +19,7 @@ from roll.utils.collective import collective
 from roll.utils.constants import RAY_NAMESPACE
 from roll.utils.logging import get_logger
 from roll.utils.network_utils import collect_free_port, get_node_ip
-from roll.utils.send_recv_utils import serialize_named_weights
+from roll.utils.send_recv_utils import CudaIPCBucketPool, serialize_named_weights
 
 
 if is_peft_available():
@@ -438,45 +438,104 @@ class MegatronWeightUpdater:
             handle.wait()
         return refs
 
-    def _colocated_model_update(self):
+    def _colocated_model_update(self) -> dict[str, Any]:
+        """Synchronize Megatron weights to colocated and broadcast inference workers."""
         refs = []
         infer_parallel_size = dist.get_world_size(self._infer_parallel_cpu_group)
         co_infer_rank = dist.get_rank(self._infer_parallel_cpu_group)
+        infer_strategy = self.infer_worker_config.strategy_args.strategy_name
         if is_lora := (self.worker_config.model_args.lora_target is not None):
             peft_config = self.models_unwrapped[0].peft_config.get("default", None)
-        for hf_named_weights in gather_all_hf_weights(
-            self.models_unwrapped, buffer_size=self._model_update_buffer_size, weights_meta=self._weights_meta
-        ):
-            if not hf_named_weights:
-                continue
-            if self._co_infer_worker is not None:
-                serialized_tensors = serialize_named_weights(
-                    hf_named_weights, infer_strategy=self.infer_worker_config.strategy_args.strategy_name
-                )
-                infer_parallel_tensors = [None] * infer_parallel_size if co_infer_rank == 0 else None
-                global_dst_rank = dist.get_global_rank(self._infer_parallel_cpu_group, 0)
-                dist.gather_object(
-                    serialized_tensors, infer_parallel_tensors, global_dst_rank, group=self._infer_parallel_cpu_group
-                )
+        ipc_pool = (
+            CudaIPCBucketPool(slot_capacity=self._model_update_buffer_size)
+            if self._should_use_ipc_pool(infer_strategy=infer_strategy, is_lora=is_lora)
+            else None
+        )
+        try:
+            for hf_named_weights in gather_all_hf_weights(
+                self.models_unwrapped, buffer_size=self._model_update_buffer_size, weights_meta=self._weights_meta
+            ):
+                if not hf_named_weights:
+                    continue
+                if self._co_infer_worker is not None:
+                    if ipc_pool is not None:
+                        serialized_tensors = ipc_pool.serialize_named_weights(
+                            hf_named_weights, infer_strategy=infer_strategy
+                        )
+                    else:
+                        serialized_tensors = serialize_named_weights(
+                            hf_named_weights, infer_strategy=infer_strategy
+                        )
+                    infer_parallel_tensors = [None] * infer_parallel_size if co_infer_rank == 0 else None
+                    global_dst_rank = dist.get_global_rank(self._infer_parallel_cpu_group, 0)
+                    dist.gather_object(
+                        serialized_tensors,
+                        infer_parallel_tensors,
+                        global_dst_rank,
+                        group=self._infer_parallel_cpu_group,
+                    )
+
+                if refs:
+                    ray.get(refs)
+                    refs = []
+                if co_infer_rank == 0 and self._co_infer_worker is not None:
+                    refs.append(
+                        self._co_infer_worker.update_parameter_in_bucket.remote(
+                            infer_parallel_tensors, is_lora=is_lora
+                        )
+                    )
+                dist.barrier()
+                if self._broadcast_workers:
+                    refs.extend(self._broadcast_to_infer_workers(hf_named_weights))
 
             if refs:
                 ray.get(refs)
                 refs = []
-            if co_infer_rank == 0 and self._co_infer_worker is not None:
-                refs.append(
-                    self._co_infer_worker.update_parameter_in_bucket.remote(infer_parallel_tensors, is_lora=is_lora)
-                )
-            dist.barrier()
-            if self._broadcast_workers:
-                refs.extend(self._broadcast_to_infer_workers(hf_named_weights))
 
-        if refs:
-            ray.get(refs)
-            refs = []
+            if ipc_pool is not None:
+                self._release_ipc_pool(
+                    ipc_pool=ipc_pool,
+                    infer_parallel_size=infer_parallel_size,
+                    co_infer_rank=co_infer_rank,
+                )
+        finally:
+            if ipc_pool is not None:
+                ipc_pool.clear()
 
         if is_lora and co_infer_rank == 0 and self._co_infer_worker is not None:
             refs.append(self._co_infer_worker.add_lora.remote(peft_config=asdict(peft_config)))
         return {}
+
+    def _should_use_ipc_pool(self, infer_strategy: str, is_lora: bool) -> bool:
+        """Return whether colocated CUDA IPC bucket reuse is supported for this update."""
+        return (
+            self._co_infer_worker is not None
+            and infer_strategy == "vllm"
+            and current_platform.is_cuda()
+            and not current_platform.is_rocm()
+            and not is_lora
+        )
+
+    def _release_ipc_pool(
+        self,
+        ipc_pool: CudaIPCBucketPool,
+        infer_parallel_size: int,
+        co_infer_rank: int,
+    ) -> None:
+        """Instruct colocated vLLM workers to drop imported IPC handles before freeing sender slots."""
+        release_payload = ipc_pool.build_release_payload()
+        infer_release_payloads = [None] * infer_parallel_size if co_infer_rank == 0 else None
+        global_dst_rank = dist.get_global_rank(self._infer_parallel_cpu_group, 0)
+        dist.gather_object(
+            release_payload, infer_release_payloads, global_dst_rank, group=self._infer_parallel_cpu_group
+        )
+        if co_infer_rank == 0:
+            ray.get(
+                self._co_infer_worker.update_parameter_in_bucket.remote(
+                    infer_release_payloads, is_lora=False
+                )
+            )
+        dist.barrier(group=self._infer_parallel_cpu_group)
 
     def _separated_model_update(self):
 
