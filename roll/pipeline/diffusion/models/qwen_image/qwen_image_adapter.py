@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import glob
 import hashlib
+import inspect
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -159,6 +160,14 @@ class QwenImageAdapter(DiffusionAdapter):
     # Internal: Single-step forward with CFG
     # =========================================================================
 
+    def _txt_seq_lens_kwarg(self, prompt) -> dict:
+        # diffusers>=0.43 derives text lengths from encoder_hidden_states_mask and rejects txt_seq_lens.
+        accepts = getattr(self, "_accepts_txt_seq_lens", None)
+        if accepts is None:
+            accepts = "txt_seq_lens" in inspect.signature(self.transformer.forward).parameters
+            self._accepts_txt_seq_lens = accepts
+        return {"txt_seq_lens": prompt["txt_seq_lens"]} if accepts else {}
+
     def forward_step(
         self,
         *,
@@ -193,7 +202,7 @@ class QwenImageAdapter(DiffusionAdapter):
             encoder_hidden_states_mask=prompt["prompt_embeds_mask"],
             encoder_hidden_states=prompt["prompt_embeds"],
             img_shapes=model_kwargs["img_shapes"],
-            txt_seq_lens=prompt["txt_seq_lens"],
+            **self._txt_seq_lens_kwarg(prompt),
             attention_kwargs=None,
             return_dict=False,
         )[0]
@@ -208,7 +217,7 @@ class QwenImageAdapter(DiffusionAdapter):
                 encoder_hidden_states_mask=negative_prompt["prompt_embeds_mask"],
                 encoder_hidden_states=negative_prompt["prompt_embeds"],
                 img_shapes=model_kwargs["img_shapes"],
-                txt_seq_lens=negative_prompt["txt_seq_lens"],
+                **self._txt_seq_lens_kwarg(negative_prompt),
                 attention_kwargs=None,
                 return_dict=False,
             )[0]

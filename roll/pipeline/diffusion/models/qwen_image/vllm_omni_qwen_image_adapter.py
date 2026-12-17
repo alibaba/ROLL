@@ -40,6 +40,17 @@ from roll.pipeline.diffusion.models.scheduling_flow_match_sde_discrete import Fl
 from roll.utils.logging import get_logger
 
 
+ROLL_METADATA_GROUP = "roll"
+
+
+def _make_diffusion_output(output: Any, custom_output: dict[str, Any]) -> DiffusionOutput:
+    if "custom_output" in DiffusionOutput.__dataclass_fields__:
+        return DiffusionOutput(output=output, custom_output=custom_output)
+    if output is None:
+        return DiffusionOutput(output=None)
+    return DiffusionOutput(output={"payload": {"image": output}, "metadata": {ROLL_METADATA_GROUP: custom_output}})
+
+
 _logger = get_logger()
 
 
@@ -307,7 +318,7 @@ class QwenImagePipelineWithLogProb(QwenImagePipeline):
             batch_size = prompt_embeds.shape[0]
         else:
             # Both prompt_ids and prompt_embeds are None (e.g. during warmup).
-            return DiffusionOutput(output=None, custom_output={})
+            return _make_diffusion_output(None, {})
 
         if isinstance(negative_prompt_ids, list):
             negative_prompt_ids = torch.tensor(negative_prompt_ids, device=self.device)
@@ -441,4 +452,4 @@ class QwenImagePipelineWithLogProb(QwenImagePipeline):
             _summarize_ipc_value(output_cpu),
             _summarize_ipc_value(custom_output),
         )
-        return DiffusionOutput(output=output_cpu, custom_output=custom_output)
+        return _make_diffusion_output(output_cpu, custom_output)
