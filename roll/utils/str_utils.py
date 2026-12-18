@@ -1,6 +1,6 @@
 import io
 import os
-import re
+from string import Formatter
 import sys
 import dataclasses
 from typing import Any, Optional
@@ -24,8 +24,24 @@ def contains_renderable_field(s: str, key: str) -> bool:
     if not isinstance(key, str):
         raise TypeError("Input 'key' must be a string.")
 
-    pattern = r"\{" + re.escape(key) + r"(?!\w).*\}"
-    return re.search(pattern, s) is not None
+    # Match str.format, including escaped braces and nested width fields.
+    formatter = Formatter()
+
+    def has_field(template, nested=False):
+        for _, field, spec, _ in formatter.parse(template):
+            if field is None:
+                continue
+            if field == key or field.startswith((key + ".", key + "[")):
+                return True
+            if spec and not nested and has_field(spec, nested=True):
+                return True
+        return False
+
+    try:
+        return has_field(s)
+    except ValueError:
+        # Leave invalid format strings to the caller's format operation.
+        return False
 
 
 def print_pipeline_config(config_obj: Any, enable_color: bool = False) -> None:
