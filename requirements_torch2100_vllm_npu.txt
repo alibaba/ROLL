@@ -204,6 +204,6 @@ yarl==1.25.1
 megatron-core==0.18.0
 SQLAlchemy==2.1.10
 nvdlfw-inspect==0.2.2
-megatron-adaptor @ git+https://gitcode.com/Ascend/MegatronAdaptor.git@98d5be7800e651c90f9d6488d7a5e15349ea03e7
-mindspeed @ git+https://gitcode.com/Ascend/MindSpeed.git@f183def09b78054dc772f10631a8b96fae0dae01
-transformer-engine-npu @ git+https://gitcode.com/Ascend/TransformerEngineNPU.git@1704328b1031b9c008ae2420a2afd5a1c817e883
+megatron-adaptor @ git+https://gitcode.com/Ascend/MegatronAdaptor.git@v26.2.0_core_r0.18.0
+mindspeed @ git+https://gitcode.com/Ascend/MindSpeed.git@v26.2.0_core_r0.18.0
+transformer-engine @ git+https://gitcode.com/Ascend/TransformerEngineNPU.git@v26.2.0_release_v2.17
