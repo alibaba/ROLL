@@ -10,7 +10,7 @@
 
 | 产品 | 是否支持 | 说明 |
 | ---- | :------: | ---- |
-| Ascend 950DT / 950PR (A5) | √ | `docker/Dockerfile.A5` |
+| Ascend 950RT&950DT系列产品 | √ | `docker/Dockerfile.A5` |
 | Atlas A3训练系列产品 | √ | `docker/Dockerfile.A3` |
 | Atlas A3推理系列产品 | x | 当前 ROLL NPU 配套不支持。 |
 | Atlas A2训练系列产品 | √ | `docker/Dockerfile.A2` |

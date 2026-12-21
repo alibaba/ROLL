@@ -10,7 +10,7 @@ The table below lists ROLL support by Ascend product series.
 
 | Product | Support status | Notes |
 | ------- | :------------: | ----- |
-| Ascend 950DT / 950PR (A5) | √ | `docker/Dockerfile.A5` |
+| Ascend 950RT & 950DT series | √ | `docker/Dockerfile.A5` |
 | Atlas A3 training series | √ | `docker/Dockerfile.A3` |
 | Atlas A3 inference series | x | The current ROLL NPU setup does not support these products. |
 | Atlas A2 training series | √ | `docker/Dockerfile.A2` |
