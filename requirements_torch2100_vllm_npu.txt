@@ -1,17 +1,22 @@
-# Ascend A2/A3/A5, CANN 9.2.0, Linux aarch64, Python 3.12. Offline text inference.
-# python -m pip install --no-deps --use-deprecated=legacy-resolver -r requirements_torch2100_vllm_npu.txt
+# Ascend A2/A3/A5, CANN 9.2.0, Linux aarch64 or x86_64, Python 3.12. Inference and Megatron training.
+# python -m pip install --no-deps --use-deprecated=legacy-resolver -r <(sed '/^# Megatron training/,$d' requirements_torch2100_vllm_npu.txt)
 # bash docker/install_ascend_wheels.sh a2  # choose a2, a3 or a5
 # Install triton before triton-ascend so the Ascend kernels take precedence.
 # vLLM's CUDA dependencies and torch pins conflict with the Ascend stack.
 --index-url https://repo.huaweicloud.com/repository/pypi/simple
 
-torch==2.10.0
+# The x86_64 PyPI wheels require CUDA libraries.
+torch==2.10.0 ; platform_machine == "aarch64"
+torch @ https://download.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
 torch-npu==2.10.0.post7
-torchaudio==2.10.0
-torchvision==0.25.0
+torchaudio==2.10.0 ; platform_machine == "aarch64"
+torchaudio @ https://download.pytorch.org/whl/cpu/torchaudio-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
+torchvision==0.25.0 ; platform_machine == "aarch64"
+torchvision @ https://download.pytorch.org/whl/cpu/torchvision-0.25.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
 transformers==5.14.1
 triton==3.6.0
-triton-ascend @ https://repo.huaweicloud.com/ascend/repos/pypi/triton-ascend/triton_ascend-3.6.0.post2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+triton-ascend @ https://repo.huaweicloud.com/ascend/repos/pypi/triton-ascend/triton_ascend-3.6.0.post2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl ; platform_machine == "aarch64"
+triton-ascend @ https://repo.huaweicloud.com/ascend/repos/pypi/triton-ascend/triton_ascend-3.6.0.post2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
 vllm==0.30.0
 
 # Pinned dependencies for --no-deps installation.
@@ -194,3 +199,11 @@ wheel==0.48.0
 wsproto==1.3.2
 xgrammar==0.2.9
 yarl==1.25.1
+
+# Megatron training (install last with --no-deps --no-build-isolation)
+megatron-core==0.18.0
+SQLAlchemy==2.1.10
+nvdlfw-inspect==0.2.2
+megatron-adaptor @ git+https://gitcode.com/Ascend/MegatronAdaptor.git@98d5be7800e651c90f9d6488d7a5e15349ea03e7
+mindspeed @ git+https://gitcode.com/Ascend/MindSpeed.git@f183def09b78054dc772f10631a8b96fae0dae01
+transformer-engine-npu @ git+https://gitcode.com/Ascend/TransformerEngineNPU.git@1704328b1031b9c008ae2420a2afd5a1c817e883

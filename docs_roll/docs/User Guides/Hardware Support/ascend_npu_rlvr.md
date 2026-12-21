@@ -20,7 +20,7 @@ Ensure your hardware and host drivers are ready:
 
 | Item | Requirement |
 | ---- | ----------- |
-| Hardware | Atlas A2, Atlas A3, Ascend 950DT (A5) |
+| Hardware | Atlas A2, Atlas A3, Ascend 950DT / 950PR (A5) |
 | Host OS | Ubuntu 22.04 |
 | Python | 3.12 |
 | CANN | 9.2.0 |
@@ -361,6 +361,8 @@ actor_infer:
     strategy_name: vllm                 # NPU: vLLM-Ascend for inference
     strategy_config:
       gpu_memory_utilization: 0.8
+      additional_config:
+        weight_nz_mode: 0
       block_size: 16
       max_model_len: 6144
       tensor_parallel_size: 2
@@ -615,6 +617,8 @@ actor_infer:
     strategy_name: vllm
     strategy_config:
       gpu_memory_utilization: 0.8
+      additional_config:
+        weight_nz_mode: 0
       max_model_len: 8000
   device_mapping: list(range(8,16))
 

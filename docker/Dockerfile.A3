@@ -24,22 +24,26 @@ ENV JAVA_HOME=/opt/java
 COPY requirements_torch2100_vllm_npu.txt /opt/roll/
 RUN python -m pip install pip==25.0.1 && \
     python -m pip install --no-deps --use-deprecated=legacy-resolver \
-        -r /opt/roll/requirements_torch2100_vllm_npu.txt
+        -r <(sed '/^# Megatron training/,$d' /opt/roll/requirements_torch2100_vllm_npu.txt)
 
 COPY docker/install_ascend_wheels.sh /opt/roll/
 RUN bash /opt/roll/install_ascend_wheels.sh a3
 
 WORKDIR /workspace/ROLL
 COPY requirements_common.txt requirements_vision.txt ./
-# Keep the Ascend runtime pins when installing ROLL's FSDP dependencies.
+# Keep the Ascend runtime pins when installing ROLL's training dependencies.
 RUN sed -e '/^gem-llm/d' -e '/^\.\/mcore_adapter/d' \
         -e 's/ray\[default,cgraph\]/ray[default]/' \
         requirements_common.txt > requirements_npu.txt && \
-    grep -E '^(torch|torch-npu|torchvision|torchaudio|numpy|transformers|fastapi|opencv-python-headless)==' \
-        /opt/roll/requirements_torch2100_vllm_npu.txt > /opt/roll/python-constraints.txt && \
+    python -m pip list --format=freeze | \
+        grep -Ei '^(torch|torch[-_]npu|torchvision|torchaudio|numpy|transformers|fastapi|opencv-python-headless)==' \
+        > /opt/roll/python-constraints.txt && \
     python -m pip install -c /opt/roll/python-constraints.txt \
         -r requirements_npu.txt ray==2.48.0 tensordict==0.14.3 && \
     rm requirements_npu.txt
+
+RUN python -m pip install --no-deps --no-build-isolation \
+        -r <(sed -n '/^# Megatron training/,$p' /opt/roll/requirements_torch2100_vllm_npu.txt)
 
 COPY . .
 RUN python -m pip install --no-deps --no-build-isolation -e . -e ./mcore_adapter && \

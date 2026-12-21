@@ -11,7 +11,7 @@ esac
 
 # Standard pip needs the platform tag intact but cannot parse the variant suffix.
 base=https://repo.huaweicloud.com/ascend/repos/pypi/variant/vllm-ascend
-wheel=vllm_ascend-0.30.0.post2-cp312-cp312-manylinux_2_${glibc}_aarch64
+wheel=vllm_ascend-0.30.0.post2-cp312-cp312-manylinux_2_${glibc}_$(uname -m)
 fla=flash-linear-attention-npu-${chip}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

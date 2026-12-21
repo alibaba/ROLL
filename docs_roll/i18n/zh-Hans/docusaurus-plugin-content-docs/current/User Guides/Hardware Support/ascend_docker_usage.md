@@ -10,11 +10,11 @@
 | --- | --- | --- | --- |
 | A2 | `docker/Dockerfile.A2` | Ubuntu 22.04 | 910b |
 | A3 | `docker/Dockerfile.A3` | openEuler 24.03 | a3 |
-| A5 (950DT) | `docker/Dockerfile.A5` | Ubuntu 22.04 | 950 |
+| A5 (950DT / 950PR) | `docker/Dockerfile.A5` | Ubuntu 22.04 | 950 |
 
 三个镜像使用 `requirements_torch2100_vllm_npu.txt` 安装公共依赖，再调用 `docker/install_ascend_wheels.sh` 安装机型对应的 vLLM-Ascend 0.30.0.post2 和 FLA 26.11.0。A3 使用 openEuler 以满足 glibc 2.38 要求。手动安装见[安装指南](ascend_usage.md)。
 
-已验证三种 wheel 的安装和机型标记。A3 和 A5 尚未实机验证。
+已验证三种 wheel 的安装和机型标记。已在 x86_64 + Ascend 950PR 上验证 Qwen3-0.6B 单卡推理。A3 尚未实机验证。
 
 宿主机要求
 

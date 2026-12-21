@@ -10,11 +10,11 @@ Each Dockerfile uses a hardware-specific CANN 9.2.0 base image with Python 3.12.
 | --- | --- | --- | --- |
 | A2 | `docker/Dockerfile.A2` | Ubuntu 22.04 | 910b |
 | A3 | `docker/Dockerfile.A3` | openEuler 24.03 | a3 |
-| A5 (950DT) | `docker/Dockerfile.A5` | Ubuntu 22.04 | 950 |
+| A5 (950DT / 950PR) | `docker/Dockerfile.A5` | Ubuntu 22.04 | 950 |
 
 All three images install shared dependencies from `requirements_torch2100_vllm_npu.txt`, then run `docker/install_ascend_wheels.sh` to install device-specific vLLM-Ascend 0.30.0.post2 and FLA 26.11.0 wheels. A3 uses openEuler for glibc 2.38. See the [installation guide](ascend_usage.md) for manual setup.
 
-Installation and device labels were checked for all three variants. A3 and A5 hardware testing is pending.
+Installation and device labels were checked for all three variants. Single-device Qwen3-0.6B inference passed on x86_64 with Ascend 950PR. A3 hardware testing is pending.
 
 Host requirements
 

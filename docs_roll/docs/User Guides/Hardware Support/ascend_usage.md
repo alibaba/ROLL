@@ -10,7 +10,7 @@ The table below lists ROLL support by Ascend product series.
 
 | Product | Support status | Notes |
 | ------- | :------------: | ----- |
-| Ascend 950DT (A5) | √ | `docker/Dockerfile.A5` |
+| Ascend 950DT / 950PR (A5) | √ | `docker/Dockerfile.A5` |
 | Atlas A3 training series | √ | `docker/Dockerfile.A3` |
 | Atlas A3 inference series | x | The current ROLL NPU setup does not support these products. |
 | Atlas A2 training series | √ | `docker/Dockerfile.A2` |
@@ -38,14 +38,14 @@ Supported operating systems:
 
 ### A2, A3 and A5 offline text inference
 
-For training, build the [ROLL Docker image](ascend_docker_usage.md). For inference only, run these commands from the repository root on Linux aarch64.
+For training, build the [ROLL Docker image](ascend_docker_usage.md). For inference only, run these commands from the repository root on Linux aarch64 or x86_64.
 
 ```bash
 source /usr/local/Ascend/cann-9.2.0/set_env.sh
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --index-url https://repo.huaweicloud.com/repository/pypi/simple pip==25.0.1
-python -m pip install --no-deps --use-deprecated=legacy-resolver -r requirements_torch2100_vllm_npu.txt
+python -m pip install --no-deps --use-deprecated=legacy-resolver -r <(sed '/^# Megatron training/,$d' requirements_torch2100_vllm_npu.txt)
 bash docker/install_ascend_wheels.sh a2
 ```
 
@@ -67,7 +67,7 @@ The Dockerfiles set the operator paths. For manual installations, set them befor
 ## Quick Start: Single-Node Deployment
 
 Before full usage, we recommend testing the single-node pipeline to verify your environment and installation.
-This example uses FSDP2. Megatron training also requires MindSpeed and Megatron Adaptor.
+This example uses FSDP2. The A2, A3 and A5 Dockerfiles also install Megatron Core, Megatron Adaptor, MindSpeed and TransformerEngineNPU from `requirements_torch2100_vllm_npu.txt`.
 
 
 1. Run the single-node pipeline via shell:

@@ -10,7 +10,7 @@
 
 | 产品 | 是否支持 | 说明 |
 | ---- | :------: | ---- |
-| Ascend 950DT (A5) | √ | `docker/Dockerfile.A5` |
+| Ascend 950DT / 950PR (A5) | √ | `docker/Dockerfile.A5` |
 | Atlas A3训练系列产品 | √ | `docker/Dockerfile.A3` |
 | Atlas A3推理系列产品 | x | 当前 ROLL NPU 配套不支持。 |
 | Atlas A2训练系列产品 | √ | `docker/Dockerfile.A2` |
@@ -38,14 +38,14 @@
 
 ### A2、A3 和 A5 离线文本推理
 
-训练环境请按 [Docker 指南](ascend_docker_usage.md) 构建。以下命令只安装推理依赖，请在 Linux aarch64 上从仓库根目录执行。
+训练环境请按 [Docker 指南](ascend_docker_usage.md) 构建。以下命令只安装推理依赖，请在 Linux aarch64 或 x86_64 上从仓库根目录执行。
 
 ```bash
 source /usr/local/Ascend/cann-9.2.0/set_env.sh
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --index-url https://repo.huaweicloud.com/repository/pypi/simple pip==25.0.1
-python -m pip install --no-deps --use-deprecated=legacy-resolver -r requirements_torch2100_vllm_npu.txt
+python -m pip install --no-deps --use-deprecated=legacy-resolver -r <(sed '/^# Megatron training/,$d' requirements_torch2100_vllm_npu.txt)
 bash docker/install_ascend_wheels.sh a2
 ```
 
@@ -67,7 +67,7 @@ Dockerfile 已设置算子路径。手动安装时请在启动 Ray 前设置这�
 ## 快速开始：单节点部署指引
 
 正式使用前，建议您通过对单节点流水线的训练尝试以检验环境准备和安装的正确性。
-本示例使用 FSDP2。Megatron 训练还需要安装 MindSpeed 和 Megatron Adaptor。
+本示例使用 FSDP2。A2、A3、A5 的 Dockerfile 也会通过 `requirements_torch2100_vllm_npu.txt` 安装 Megatron Core、Megatron Adaptor、MindSpeed 和 TransformerEngineNPU。
 
 
 1. 使用 shell 执行单节点流水线：
