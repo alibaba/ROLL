@@ -1,6 +1,6 @@
 # 在昇腾 NPU 上运行 RLVR 流水线
 
-最后更新：2026/08/17。
+最后更新：2026/12/15。
 
 本文档提供在华为昇腾 NPU 上运行 RLVR（Reinforcement Learning with Verifiable Rewards）流水线的端到端指南，涵盖环境准备、数据准备、模型下载、配置编写、训练启动、监控与评估，以及从 checkpoint 恢复训练。
 
@@ -20,33 +20,27 @@
 
 | 项目 | 要求 |
 | ---- | ---- |
-| 硬件 | Atlas 900 A2 PODc（Ascend 910B1）或 Atlas 900 A3 PODc（Ascend 910_9391） |
+| 硬件 | Atlas A2, Atlas A3, Ascend 950DT / 950PR (A5) |
 | 宿主机 OS | Ubuntu 22.04 |
 | Python | 3.12 |
-| CANN | 9.1.0 |
+| CANN | 9.2.0 |
 | PyTorch | 2.10.0 |
-| torch-npu | 2.10.0.post4 |
-| vLLM | 0.23.0 |
-| vLLM-Ascend | 0.23.0rc1 |
-| triton-ascend | 3.2.1 |
+| torch-npu | 2.10.0.post7 |
+| vLLM | 0.30.0 |
+| vLLM-Ascend | 0.30.0.post2 |
+| triton-ascend | 3.6.0.post2 |
 | Ascend NPU 驱动 | 已在宿主机安装（`npu-smi info` 能看到设备） |
 | Docker | >= 20.10 |
 
 ### 1.2 获取 Docker 镜像
 
-请使用与硬件匹配的预构建昇腾镜像。官方 ROLL NPU 镜像标签可在 https://quay.io/repository/ascend/roll?tab=tags 查看。容器启动细节参见 [Ascend NPU Docker 使用指南](ascend_docker_usage.md)。
+从仓库根目录执行对应机型的构建命令。下方启动示例使用 A2，其他机型请参阅 [Docker 指南](ascend_docker_usage.md)。
 
 ```bash
-# A2 硬件
-docker pull quay.io/ascend/roll:main-a2
-docker tag quay.io/ascend/roll:main-a2 roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12
-
-# A3 硬件
-docker pull quay.io/ascend/roll:main-a3
-docker tag quay.io/ascend/roll:main-a3 roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12
+docker build -f docker/Dockerfile.A2 -t roll:cann9.2-a2 .
+docker build -f docker/Dockerfile.A3 -t roll:cann9.2-a3 .
+docker build -f docker/Dockerfile.A5 -t roll:cann9.2-a5 .
 ```
-
-当前仓库提供 `docker/Dockerfile.A2` 和 `docker/Dockerfile.A3`，用于构建自定义镜像。如果你维护自定义镜像，请确保依赖版本与预构建镜像保持一致。
 
 ### 1.3 启动容器
 
@@ -74,7 +68,7 @@ docker run -dit \
     -v /path/to/data:/data \
     --ipc=host \
     --net=host \
-    roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 \
+    roll:cann9.2-a2 \
     /bin/bash
 ```
 
@@ -230,7 +224,7 @@ reward_pretrain: Qwen/Qwen2.5-7B
 
 | 项目 | GPU | NPU |
 | ---- | --- | --- |
-| 训练后端 | Megatron 或 FSDP2 | 仅 FSDP2（NPU 不支持 Megatron） |
+| 训练后端 | Megatron 或 FSDP2 | 本镜像使用 FSDP2 |
 | 推理后端 | vLLM | vLLM-Ascend |
 | Reference 模型策略 | `megatron_infer` | `fsdp2_infer` |
 | 注意力实现 | `flash_attn` 或 `fa2` | 通过 `transformers` 使用 `fa2`（不能使用 `flash_attn` 包） |
@@ -328,7 +322,7 @@ actor_train:
     interleave_probs: "1.0"
     preprocessing_num_workers: 16
   strategy_args:
-    strategy_name: fsdp2_train      # NPU：必须使用 FSDP2，不能用 megatron_train
+    strategy_name: fsdp2_train
     strategy_config:
       fsdp_size: 16                 # NPU：FSDP2 分片大小
       param_dtype: bf16
@@ -367,6 +361,8 @@ actor_infer:
     strategy_name: vllm                 # NPU：使用 vLLM-Ascend 推理
     strategy_config:
       gpu_memory_utilization: 0.8
+      additional_config:
+        weight_nz_mode: 0
       block_size: 16
       max_model_len: 6144
       tensor_parallel_size: 2
@@ -383,7 +379,7 @@ reference:
   data_args:
     template: qwen2_5
   strategy_args:
-    strategy_name: fsdp2_infer          # NPU：使用 fsdp2_infer，不能用 megatron_infer
+    strategy_name: fsdp2_infer
     strategy_config:
       fsdp_size: 16
       param_dtype: bf16
@@ -621,6 +617,8 @@ actor_infer:
     strategy_name: vllm
     strategy_config:
       gpu_memory_utilization: 0.8
+      additional_config:
+        weight_nz_mode: 0
       max_model_len: 8000
   device_mapping: list(range(8,16))
 
@@ -814,12 +812,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 
 ### triton 冲突
 
-在 NPU 上，`triton` 包会与 `triton-ascend` 冲突。可通过以下方式修复：
-
-```bash
-pip uninstall -y triton triton-ascend
-pip install triton-ascend==3.2.1 --extra-index-url https://mirrors.huaweicloud.com/ascend/repos/pypi
-```
+在新的 Python 3.12 虚拟环境中按[安装指南](ascend_usage.md)操作。使用 pip 25.0.1 先安装 `triton==3.6.0`，再安装 `triton-ascend==3.6.0.post2`。两个包会写入相同路径，顺序颠倒可能导致预热时报 `TypeError: 'function' object is not subscriptable`。
 
 更多排障建议参见 [Ascend NPU FAQ](ascend_npu_faq.md)。
 

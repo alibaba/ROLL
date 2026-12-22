@@ -1,6 +1,8 @@
 # 昇腾 NPU 常见问题
 
-最后更新：2026/08/17。
+最后更新：2026/12/15。
+
+如果宿主机能看到设备，但容器内 `npu-smi info` 返回 `-8020`，先检查设备分配、驱动挂载和容器权限。A2 验证环境沿用了原容器的 `--privileged` 配置。此选项会扩大宿主机访问权限，部署时请遵循集群的设备授权策略。
 
 本文档汇总了在华为昇腾 NPU 上运行 ROLL 时可能遇到的常见问题及解决方案。
 
@@ -49,12 +51,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 
 **现象：** 安装或运行 vLLM-Ascend 时出现 `SOC_VERSION not supported` 或 `Ascend device not found` 等错误。
 
-**解决方案：** 确保使用了与硬件匹配的预构建镜像：
-
-- **Atlas 900 A2 PODc** → 使用 `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12`（`ascend910b1`）
-- **Atlas 900 A3 PODc** → 使用 `roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12`（`ascend910_9391`）
-
-当前仓库包含用于构建自定义镜像的 `docker/Dockerfile.A2` 和 `docker/Dockerfile.A3`。如果维护自定义镜像，请确保 SOC 版本与目标硬件匹配。
+按机型选择对应的 [Dockerfile](ascend_docker_usage.md)，或参照[安装指南](ascend_usage.md)手动安装。普通 PyPI wheel 面向 A2。A3 需 glibc 2.38 或更高版本。
 
 ### 禁用 FRACTAL_NZ模式
 
@@ -82,14 +79,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 
 ### triton 导入错误
 
-**现象：** `import triton` 失败，或与 `triton-ascend` 冲突。
-
-**解决方案：** 预构建昇腾镜像使用 `triton-ascend`，不使用标准 `triton` 包。如果误装了错误的 triton 包，请执行：
-
-```bash
-pip uninstall -y triton triton-ascend
-pip install triton-ascend==3.2.1 --extra-index-url https://mirrors.huaweicloud.com/ascend/repos/pypi
-```
+在新的 Python 3.12 虚拟环境中按[安装指南](ascend_usage.md)操作。使用 pip 25.0.1 先安装 `triton==3.6.0`，再安装 `triton-ascend==3.6.0.post2`。两个包会写入相同路径，顺序颠倒可能导致预热时报 `TypeError: 'function' object is not subscriptable`。
 
 ## 训练配置
 
@@ -284,10 +274,10 @@ ulimit -n 65536
 
 **解决方案：**
 
-1. 确保 CANN 与昇腾软件栈版本兼容。当前 ROLL A2/A3 镜像使用 CANN 9.1.0、PyTorch 2.10.0、torch-npu 2.10.0.post4、vLLM 0.23.0、vLLM-Ascend v0.23.0rc1。
+1. 按[镜像构建指南](ascend_docker_usage.md)核对机型和 CANN 版本。
 2. 检查 SOC 版本是否与硬件匹配。
 3. 调整配置中 vLLM 的 `gpu_memory_utilization` 和 `max_model_len` 参数。
-4. 确认已安装 `triton-ascend`（而非 `triton`），错误的 triton 后端会导致算子编译回退。
+4. 检查 Triton 安装顺序。
 
 ## 声明
 
