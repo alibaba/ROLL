@@ -274,7 +274,7 @@ def load_model(
     if not is_fsdp_or_fsdp2_enabled():
         if init_kwargs["low_cpu_mem_usage"]:  # device map requires low_cpu_mem_usage=True
             if "device_map" not in init_kwargs and model_args.device_map:
-                init_kwargs["device_map"] = model_args.device_map
+                init_kwargs.update(current_platform.get_hf_device_map_kwargs(model_args.device_map))
 
     init_kwargs["config"] = config
     init_kwargs["pretrained_model_name_or_path"] = model_name_or_path
@@ -646,7 +646,7 @@ def default_reward_model_provider(
         if is_trainable:
             init_kwargs["device_map"] = {"": current_platform.current_device()}
         elif model_args.device_map:
-            init_kwargs["device_map"] = model_args.device_map
+            init_kwargs.update(current_platform.get_hf_device_map_kwargs(model_args.device_map))
         logger.info(f"init_kwargs: {init_kwargs}")
         if model_args.model_type in ["auto_sequence_classification"]:
             logger.info(f"use AutoModelForSequenceClassification model {model_args.model_type}")
@@ -752,7 +752,7 @@ def default_value_model_provider(
         if is_trainable:
             init_kwargs["device_map"] = {"": current_platform.current_device()}
         elif model_args.device_map:
-            init_kwargs["device_map"] = model_args.device_map
+            init_kwargs.update(current_platform.get_hf_device_map_kwargs(model_args.device_map))
         logger.info(f"init_kwargs: {init_kwargs}")
         if model_args.model_type in ["auto_token_classification"]:
             logger.info(f"use AutoModelForTokenClassification model {model_args.model_type}")

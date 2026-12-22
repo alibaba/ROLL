@@ -46,6 +46,7 @@ class Worker:
 
     def __init__(self, worker_config: WorkerConfig) -> None:
         """Initialize the worker's rank, resource settings, and shared storage."""
+        current_platform.select_assigned_devices()
         if worker_config.offload_nccl:
             # Validate the server-provided runtime in every worker before loading
             # models or allocating distributed training state.
