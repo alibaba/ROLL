@@ -1,6 +1,6 @@
 # Ascend A2/A3/A5, CANN 9.2.0, Linux aarch64 or x86_64, Python 3.12. Inference and Megatron training.
 # python -m pip install --no-deps --use-deprecated=legacy-resolver -r <(sed '/^# Megatron training/,$d' requirements_torch2100_vllm_npu.txt)
-# bash docker/install_ascend_wheels.sh a2  # choose a2, a3 or a5
+# Install the device-specific vLLM-Ascend and FLA wheels as shown in docker/Dockerfile.A2, A3 or A5.
 # Install triton before triton-ascend so the Ascend kernels take precedence.
 # vLLM's CUDA dependencies and torch pins conflict with the Ascend stack.
 --index-url https://repo.huaweicloud.com/repository/pypi/simple

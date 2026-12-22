@@ -51,7 +51,7 @@ These commands are automatically added to `/root/.bashrc` during the Docker imag
 
 **Symptom:** Errors like `SOC_VERSION not supported` or `Ascend device not found` during vLLM-Ascend installation or runtime.
 
-Choose the matching [Dockerfile](ascend_docker_usage.md). For manual installation, run `bash docker/install_ascend_wheels.sh a2`, substituting `a3` or `a5` as needed. The standard PyPI wheel targets A2. A3 requires glibc 2.38 or later.
+Choose the matching [Dockerfile](ascend_docker_usage.md) or follow the [manual installation guide](ascend_usage.md). The standard PyPI wheel targets A2. A3 requires glibc 2.38 or later.
 
 ### Disable FRACTAL_NZ Mode
 

@@ -46,10 +46,21 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --index-url https://repo.huaweicloud.com/repository/pypi/simple pip==25.0.1
 python -m pip install --no-deps --use-deprecated=legacy-resolver -r <(sed '/^# Megatron training/,$d' requirements_torch2100_vllm_npu.txt)
-bash docker/install_ascend_wheels.sh a2
+chip=a2
+case "$chip" in
+    a2) variant=910b; glibc=34 ;;
+    a3) variant=a3;   glibc=38 ;;
+    a5) variant=950;  glibc=34 ;;
+esac
+wheel="vllm_ascend-0.30.0.post2-cp312-cp312-manylinux_2_${glibc}_$(uname -m)"
+curl -fsSL --retry 3 "https://repo.huaweicloud.com/ascend/repos/pypi/variant/vllm-ascend/$wheel-$variant.whl" -o "$wheel.whl" &&
+python -m pip install --no-deps --no-index --force-reinstall \
+    --find-links "https://mirrors.huaweicloud.com/ascend/repos/pypi/flash-linear-attention-npu-$chip/" \
+    "$wheel.whl" "flash-linear-attention-npu-$chip==26.11.0" &&
+rm "$wheel.whl"
 ```
 
-按机型将最后一个参数设为 `a2`、`a3` 或 `a5`。保留两个 pip 参数，避免安装 CUDA 依赖，并确保先安装 Triton，再安装 Triton Ascend。脚本从华为云下载匹配的 vLLM-Ascend 0.30.0.post2 和 FLA 26.11.0，安装后校验机型。A3 需要 glibc 2.38 或更高版本。
+按机型将 `chip` 设为 `a2`、`a3` 或 `a5`。保留两个 pip 参数，避免安装 CUDA 依赖，并确保先安装 Triton，再安装 Triton Ascend。A3 需要 glibc 2.38 或更高版本。
 
 加载对应的 CANN 环境后，在**启动 Python/Ray 前**设置自定义算子路径：
 

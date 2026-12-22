@@ -29,8 +29,15 @@ RUN python -m pip install pip==25.0.1 && \
     python -m pip install --no-deps --use-deprecated=legacy-resolver \
         -r <(sed '/^# Megatron training/,$d' /opt/roll/requirements_torch2100_vllm_npu.txt)
 
-COPY docker/install_ascend_wheels.sh /opt/roll/
-RUN bash /opt/roll/install_ascend_wheels.sh a2
+# Strip the device suffix so pip recognizes the wheel's platform tag.
+RUN wheel="vllm_ascend-0.30.0.post2-cp312-cp312-manylinux_2_34_$(uname -m)" && \
+    curl -fsSL --retry 3 "https://repo.huaweicloud.com/ascend/repos/pypi/variant/vllm-ascend/$wheel-910b.whl" \
+        -o "/tmp/$wheel.whl" && \
+    python -m pip install --no-deps --no-index --force-reinstall \
+        --find-links https://mirrors.huaweicloud.com/ascend/repos/pypi/flash-linear-attention-npu-a2/ \
+        "/tmp/$wheel.whl" flash-linear-attention-npu-a2==26.11.0 && \
+    rm "/tmp/$wheel.whl" && \
+    grep -iFx "__device_type__ = 'A2'" "$VIRTUAL_ENV/lib/python3.12/site-packages/vllm_ascend/_build_info.py"
 
 WORKDIR /workspace/ROLL
 COPY requirements_common.txt requirements_vision.txt ./

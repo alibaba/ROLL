@@ -51,7 +51,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 
 **现象：** 安装或运行 vLLM-Ascend 时出现 `SOC_VERSION not supported` 或 `Ascend device not found` 等错误。
 
-按 [Docker 指南](ascend_docker_usage.md) 选择机型。手动安装请使用 `bash docker/install_ascend_wheels.sh a2`，按需将 `a2` 换成 `a3` 或 `a5`。普通 PyPI wheel 面向 A2。A3 需 glibc 2.38 或更高版本。
+按机型选择对应的 [Dockerfile](ascend_docker_usage.md)，或参照[安装指南](ascend_usage.md)手动安装。普通 PyPI wheel 面向 A2。A3 需 glibc 2.38 或更高版本。
 
 ### 禁用 FRACTAL_NZ模式
 
