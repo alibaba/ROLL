@@ -1050,12 +1050,11 @@ def greedy_match_by_iou_max_iou_first(predict_bbox, answer_bbox, iou_threshold):
         # Find the maximum IoU
         max_iou, pred_idx, gt_idx = -1, -1, -1
 
-        for pred_idx in unmatched_pred:
-            for gt_idx in unmatched_gt:
-                curr_iou = iou_matrix[pred_idx][gt_idx]
-                #  find the largest iou in the unmatched list
+        for candidate_pred in unmatched_pred:
+            for candidate_gt in unmatched_gt:
+                curr_iou = iou_matrix[candidate_pred][candidate_gt]
                 if curr_iou > max_iou:
-                    max_iou, pred_idx, gt_idx = curr_iou, pred_idx, gt_idx
+                    max_iou, pred_idx, gt_idx = curr_iou, candidate_pred, candidate_gt
 
         # Stop matching if the maximum IoU is below the threshold
         if max_iou < iou_threshold:
