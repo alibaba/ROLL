@@ -89,33 +89,31 @@ def extract_after_last_think(input_string, end_think="</think>"):
     return cleaned_part
 
 
+def find_choice_letter(text: str) -> Optional[str]:
+    """Return the first uppercase letter in text that is not part of a word, or None."""
+    match = re.search(r"(?<![A-Za-z])[A-Z](?![A-Za-z])", text)
+    return match.group() if match else None
+
+
 def crossthinkqa_reward_fn(response, ground_truth, reward_type):
 
     format_flag = False
-    correct_flag = False
 
     # 1. format
     # 找到所有的 \\boxed{} 匹配项
     box_matches = re.findall(r"\\boxed\{([^}]+)\}", response)
     # 如果没有找到 \\boxed{} 则返回 None
     if not box_matches:
-        lower_response = response.lower()
-        last_answer_index = lower_response.rfind("answer is")
-        if last_answer_index == -1:
-            extracted_answer = response
-        else:
-            extracted_answer = response[last_answer_index + 9 :]
+        # Only the sentence after an explicit "answer is" / "Answer:" counts, not other words of the reply
+        answer_matches = re.findall(r"answer\**\s*(?:is\b|:)[\s:*]*([^.\n]*)", response, re.IGNORECASE)
+        extracted_answer = answer_matches[-1] if answer_matches else ""
     # 获取最后一个 \\boxed{} 的内容
     else:
         format_flag = True
         extracted_answer = box_matches[-1]
 
     # 2. correct
-    for char in extracted_answer:
-        if char.isupper():
-            if char == ground_truth[0]:
-                correct_flag = True
-            break
+    correct_flag = find_choice_letter(extracted_answer) == ground_truth[0]
 
     if correct_flag and format_flag:
         loose_reward = 1.0
