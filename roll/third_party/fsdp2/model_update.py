@@ -352,6 +352,11 @@ class FSDP2WeightUpdater:
             if refs:
                 ray.get(refs)
                 refs = []
+            if infer_parallel_size > 1:
+                # On ROCm the send buffer is one of two cached tensors; only rank 0 waits for the
+                # engine, so without this the other ranks refill the buffer the engine is reading.
+                # Same guard as the megatron colocated path.
+                dist.barrier(group=self._infer_parallel_cpu_group)
             if co_infer_rank == 0 and self._co_infer_worker is not None:
                 # Align gathered per-train-rank payloads with vLLM TP-rank GPU order.
                 if infer_parallel_size > 1:
