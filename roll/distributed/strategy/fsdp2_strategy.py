@@ -1265,9 +1265,7 @@ class FSDP2StrategyBase(InferenceStrategy):
     def load_states(self, include=None, non_blocking=False):
         """Load states from offload backend."""
         if self.cpu_offload_enabled:
-            # FSDP CPU offload policy handles model params; only optimizer states need management
-            if include is None or OffloadStateType.optimizer_states in include:
-                self._move_optimizer_states(current_platform.current_device(), non_blocking=non_blocking)
+            # FSDP CPU offload policy runs the optimizer step on CPU, so its states stay on CPU.
             return
 
         if include is None or OffloadStateType.model_params in include:
