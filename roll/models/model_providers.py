@@ -875,26 +875,22 @@ def get_extra_data_provider(model_name_or_path: str, processor=None):
         is_tf_ge_4_52 = is_transformers_version_greater_than("4.52.0")
         if model_type == "qwen2_5_vl":
             if is_tf_ge_4_52:
-                from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLModel
-
-                get_rope_index = types.MethodType(Qwen2_5_VLModel.get_rope_index, dummy_self)
+                from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLModel as rope_cls
             else:
-                from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLForConditionalGeneration
-
-                get_rope_index = types.MethodType(Qwen2_5_VLForConditionalGeneration.get_rope_index, dummy_self)
+                from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import (
+                    Qwen2_5_VLForConditionalGeneration as rope_cls,
+                )
         elif model_type in ("qwen3_vl", "qwen3_vl_moe"):
-            from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLModel
-
-            get_rope_index = types.MethodType(Qwen3VLModel.get_rope_index, dummy_self)
+            from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLModel as rope_cls
         else:
             if is_tf_ge_4_52:
-                from transformers.models.qwen2_vl import Qwen2VLModel
-
-                get_rope_index = types.MethodType(Qwen2VLModel.get_rope_index, dummy_self)
+                from transformers.models.qwen2_vl import Qwen2VLModel as rope_cls
             else:
-                from transformers.models.qwen2_vl import Qwen2VLForConditionalGeneration
-
-                get_rope_index = types.MethodType(Qwen2VLForConditionalGeneration.get_rope_index, dummy_self)
+                from transformers.models.qwen2_vl import Qwen2VLForConditionalGeneration as rope_cls
+        get_rope_index = types.MethodType(rope_cls.get_rope_index, dummy_self)
+        # transformers>=5.3 get_rope_index calls this helper on the model.
+        if hasattr(rope_cls, "get_vision_position_ids"):
+            dummy_self["get_vision_position_ids"] = types.MethodType(rope_cls.get_vision_position_ids, dummy_self)
 
         def extra_data_provider(
             input_ids: torch.LongTensor,
@@ -903,15 +899,20 @@ def get_extra_data_provider(model_name_or_path: str, processor=None):
             attention_mask: Optional[torch.Tensor] = None,
             second_per_grid_ts: Optional[torch.Tensor] = None,
         ):
-            # Keep kwargs to be resilient to HF signature changes between versions/models.
-            out = _call_get_rope_index(
-                get_rope_index,
-                input_ids,
+            rope_kwargs = dict(
                 image_grid_thw=image_grid_thw,
                 video_grid_thw=video_grid_thw,
                 second_per_grid_ts=second_per_grid_ts,
                 attention_mask=attention_mask,
             )
+            # transformers>=5.3 requires per-token modality ids (0 text, 1 image, 2 video).
+            if "mm_token_type_ids" in inspect.signature(get_rope_index).parameters:
+                mm_token_type_ids = torch.zeros_like(input_ids)
+                mm_token_type_ids[input_ids == image_token_id] = 1
+                mm_token_type_ids[input_ids == video_token_id] = 2
+                rope_kwargs["mm_token_type_ids"] = mm_token_type_ids
+            # Keep kwargs to be resilient to HF signature changes between versions/models.
+            out = _call_get_rope_index(get_rope_index, input_ids, **rope_kwargs)
             rope_index = out[0]
             # PumpkinComment:
             # HF Qwen-VL "mrope" position_ids are expected to be 4-channel in newer transformers:
