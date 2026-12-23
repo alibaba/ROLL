@@ -2114,6 +2114,9 @@ class FSDP2TrainStrategy(FSDP2InferStrategy, TrainStrategy):
     def setup_model_update(self, infer_cluster, model_update_name: str):
         assert model_update_name not in self.weight_updaters
         is_lora = self.worker_config.model_args.lora_target is not None
+        prewarmed_writer = getattr(self, "_sparse_prewarm_writer", None)
+        if prewarmed_writer is not None:
+            prewarmed_writer.attach_model_update_name(model_update_name)
         self.weight_updaters[model_update_name] = FSDP2WeightUpdater(
             pipeline_config=self.worker.pipeline_config,
             infer_cluster=infer_cluster,
@@ -2122,7 +2125,38 @@ class FSDP2TrainStrategy(FSDP2InferStrategy, TrainStrategy):
             model=self.unwrap_model(),
             is_lora=is_lora,
             adapter_name=self.worker.rollout_adapter_name,
+            prewarmed_writer=prewarmed_writer,
         )
+        return dict(getattr(self.weight_updaters[model_update_name], "_prewarm_metrics", {}) or {})
+
+    def begin_sparse_prewarm(self):
+        if not getattr(self.worker_config, "enable_mooncake_reshard", False):
+            return None
+        if getattr(self, "_sparse_prewarm_writer", None) is None:
+            from roll.utils.sparse_weight.fsdp_writer import FSDPSparseWriter
+
+            is_lora = self.worker_config.model_args.lora_target is not None
+            self._sparse_prewarm_writer = FSDPSparseWriter(
+                model=self.unwrap_model(),
+                worker_config=self.worker_config,
+                pipeline_config=self.worker.pipeline_config,
+                is_lora=is_lora,
+            )
+            infer = getattr(self.worker.pipeline_config, "actor_infer", None)
+            infer_name = getattr(infer, "name", None) or "actor_infer"
+            src_name = self.worker.cluster_name or "actor_train"
+            self._sparse_prewarm_writer.model_update_name = (
+                f"model_update/{src_name}_2_{infer_name}"
+            )
+            self._sparse_prewarm_writer.begin_prewarm()
+            self._sparse_prewarm_writer.publish_static_record_table()
+        return self._sparse_prewarm_writer
+
+    def finish_sparse_prewarm(self):
+        writer = getattr(self, "_sparse_prewarm_writer", None)
+        if writer is None:
+            return {}
+        return writer.finish_prewarm()
 
     def model_update(self, model_update_name: str):
         return self.weight_updaters[model_update_name].model_update()

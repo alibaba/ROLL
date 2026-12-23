@@ -373,6 +373,10 @@ class RLVRPipeline(BasePipeline):
             )
 
         refs = []
+        train_first = bool(getattr(self.pipeline_config.actor_train, "enable_mooncake_reshard", False))
+        if train_first:
+            ray.get(self.actor_train.initialize(pipeline_config=self.pipeline_config, blocking=False))
+
         refs.extend(self.actor_infer.initialize(pipeline_config=self.pipeline_config, blocking=False))
         if self.reward_model_cluster:
             refs.extend(self.reward_model_cluster.initialize(pipeline_config=self.pipeline_config, blocking=False))
@@ -394,7 +398,8 @@ class RLVRPipeline(BasePipeline):
         ray.get(refs)
 
         refs: List[ray.ObjectRef] = []
-        refs.extend(self.actor_train.initialize(pipeline_config=self.pipeline_config, blocking=False))
+        if not train_first:
+            refs.extend(self.actor_train.initialize(pipeline_config=self.pipeline_config, blocking=False))
         if self.pipeline_config.adv_estimator == "gae":
             refs.extend(self.critic.initialize(pipeline_config=self.pipeline_config, blocking=False))
         ray.get(refs)
@@ -564,6 +569,7 @@ class RLVRPipeline(BasePipeline):
                     metrics_mgr.add_metrics(model_update_metrics)
                     batch.meta_info["generation_config"] = self.get_generation_config()
                 metrics_mgr.add_metric("time/step_model_update", step_model_update_timer.last)
+                metrics_mgr.add_metrics(self.weight_init_metrics())
 
                 self.actor_infer.load_states(blocking=True)
                 if not self.pipeline_config.async_pipeline:

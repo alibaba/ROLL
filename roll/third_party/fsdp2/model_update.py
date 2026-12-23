@@ -148,6 +148,7 @@ class FSDP2WeightUpdater:
         model,
         is_lora,
         adapter_name: str = "default",
+        prewarmed_writer=None,
     ):
         self.pipeline_config = pipeline_config
         self.worker_config = worker_config
@@ -175,15 +176,249 @@ class FSDP2WeightUpdater:
         self.model_update_group_name = None
         self._model_update_locker = None
 
+        self._enable_reshard = bool(getattr(worker_config, "enable_mooncake_reshard", False))
+        self._enable_sparse = self._enable_reshard and bool(
+            getattr(worker_config, "enable_sparse_reshard", True)
+        )
+        self._sparse_writer = prewarmed_writer
+        self._model_update_count = 0
+        self._prewarm_metrics = {}
+
         if self.is_colocated:
             self._setup_colocated_model_update()
         else:
             self._setup_separated_model_update()
+        if self._enable_reshard:
+            self._prewarm_sparse_readers()
 
     def model_update(self):
-        if self.is_colocated:
-            return self._colocated_model_update()
-        return self._separated_model_update()
+        if not self._enable_reshard:
+            if self.is_colocated:
+                return self._colocated_model_update()
+            return self._separated_model_update()
+        generation = self._model_update_count + 1
+        writer = self._ensure_sparse_writer()
+        rank = dist.get_rank() if dist.is_initialized() else 0
+        if self._enable_sparse:
+            ratio = self._agreed_change_ratio(*writer.change_stats(generation))
+            threshold = writer._sparsity_ratio()
+            use_dense = ratio > threshold
+            if rank == 0:
+                logger.info(
+                    "sparse weight route generation %s change_ratio %.6f threshold %.6f path %s",
+                    generation, ratio, threshold,
+                    "mooncake_dense_reshard" if use_dense else "mooncake_sparse_reshard",
+                )
+        else:
+            use_dense = True
+            if rank == 0:
+                logger.info(
+                    "sparse weight route generation %s sparse disabled path mooncake_dense_reshard",
+                    generation,
+                )
+        reduced = self._mooncake_dense_reshard(generation) if use_dense else self._sparse_model_update()
+        return reduced
+
+    def _te_sources(self):
+        from roll.utils.sparse_weight.te_direct import enabled, gather_sources
+        if not enabled(self.worker_config):
+            return None
+        world = dist.get_world_size() if dist.is_initialized() else 1
+
+        def _all(bucket, item):
+            dist.all_gather_object(bucket, item)
+
+        return gather_sources(getattr(self._sparse_writer, "te_source", None), world, _all)
+
+    def _mooncake_dense_reshard(self, generation: int):
+        metrics = self._ensure_sparse_writer().dense_update(generation=generation)
+        self._model_update_count = generation
+        reduced = {
+            key: value for key, value in metrics.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        sources = self._te_sources()
+        reader_refs = []
+        if dist.get_rank() == 0 and self.model_update_infer_workers:
+            reader_refs = [
+                worker.apply_sparse_weight_update.remote(
+                    generation=generation,
+                    writer_world_size=dist.get_world_size(),
+                    model_update_name=self.model_update_name,
+                    sources=sources,
+                )
+                for worker in self.model_update_infer_workers
+            ]
+        import time as _time
+        _t = _time.perf_counter()
+        if reader_refs:
+            ray.get(reader_refs)
+        reduced["reader_wait_seconds"] = self._shared_reader_wait(_time.perf_counter() - _t)
+        return reduced
+
+    @staticmethod
+    def _shared_reader_wait(seconds: float) -> float:
+        '''Share rank 0's reader wait with every writer rank.
+
+        Only rank 0 dispatches the reader updates and waits on them.  The
+        metric reducer averages every writer rank's dict, so without sharing
+        the value the reported wait would be rank 0's wall time divided by the
+        writer world size.
+        '''
+
+        if not (dist.is_initialized() and dist.get_world_size() > 1):
+            return float(seconds)
+        device = (
+            torch.device("cuda", torch.cuda.current_device())
+            if torch.cuda.is_available() else torch.device("cpu")
+        )
+        packed = torch.tensor([float(seconds)], dtype=torch.float64, device=device)
+        dist.all_reduce(packed, op=dist.ReduceOp.MAX)
+        return float(packed.item())
+
+    def _agreed_change_ratio(
+        self, changed: int, total: int, force_dense: bool = False
+    ) -> float:
+        '''Global element-weighted change ratio shared by every writer rank.
+
+        Sparse and dense routing must be a cluster decision: heterogeneous
+        partial routes would leave readers waiting for writers on the other
+        path.  Reduce only two scalar counters (and a force flag), never tensor
+        payloads, so the ratio is sum(changed)/sum(total) across all writers.
+        '''
+
+        values = [int(changed), int(total), int(bool(force_dense))]
+        if dist.is_initialized() and dist.get_world_size() > 1:
+            device = (
+                torch.device("cuda", torch.cuda.current_device())
+                if torch.cuda.is_available() else torch.device("cpu")
+            )
+            packed = torch.tensor(values, dtype=torch.int64, device=device)
+            dist.all_reduce(packed, op=dist.ReduceOp.SUM)
+            values = [int(value) for value in packed.tolist()]
+        global_changed, global_total, any_forced = values
+        if any_forced:
+            return 1.0
+        if global_total <= 0:
+            return 0.0
+        return float(global_changed) / float(global_total)
+
+    def _ensure_sparse_writer(self):
+        if self._sparse_writer is None:
+            from roll.utils.sparse_weight.fsdp_writer import FSDPSparseWriter
+            self._sparse_writer = FSDPSparseWriter(
+                model=self.model,
+                worker_config=self.worker_config,
+                pipeline_config=self.pipeline_config,
+                model_update_name=self.model_update_name,
+                is_lora=self.is_lora,
+            )
+        return self._sparse_writer
+
+    def _prewarm_sparse_readers(self):
+        """Register inference targets once, before the timed update window."""
+
+        rank = dist.get_rank() if dist.is_initialized() else 0
+        metrics = {
+            "time/init/reader_prime_seconds": 0.0,
+            "time/init/reader_register_seconds": 0.0,
+            "time/init/reader_plan_seconds": 0.0,
+            "time/init/writer_inventory_seconds": 0.0,
+            "time/init/writer_transfer_init_seconds": 0.0,
+            "time/init/writer_arena_prepare_seconds": 0.0,
+        }
+        writer = self._sparse_writer
+        if writer is not None:
+            wm = getattr(writer, "_prewarm_metrics", {}) or {}
+            metrics["time/init/writer_inventory_seconds"] = float(wm.get("inventory_seconds", 0.0))
+            metrics["time/init/writer_transfer_init_seconds"] = float(wm.get("transfer_init_seconds", 0.0))
+            metrics["time/init/writer_arena_prepare_seconds"] = float(wm.get("arena_prepare_seconds", 0.0))
+        if rank == 0 and self.model_update_infer_workers:
+            began = time.perf_counter()
+            writer_world_size = dist.get_world_size() if dist.is_initialized() else 1
+            refs = [
+                worker.prime_sparse_weight_layout.remote(
+                    model_update_name=self.model_update_name,
+                    writer_world_size=writer_world_size,
+                )
+                for worker in self.model_update_infer_workers
+            ]
+            reports = ray.get(refs)
+            waited = time.perf_counter() - began
+            flat = []
+            for report in reports:
+                if isinstance(report, dict):
+                    flat.append(report)
+                elif isinstance(report, (list, tuple)):
+                    flat.extend(r for r in report if isinstance(r, dict))
+            prime_max = float(max((float(r.get("prime_seconds", 0.0)) for r in flat), default=0.0))
+            metrics["time/init/reader_prime_seconds"] = max(waited, prime_max)
+            metrics["time/init/reader_register_seconds"] = float(
+                max((float(r.get("register_seconds", 0.0)) for r in flat), default=0.0)
+            )
+            metrics["time/init/reader_plan_seconds"] = float(
+                max((float(r.get("plan_build_seconds", 0.0)) for r in flat), default=0.0)
+            )
+            logger.info(
+                "[init] reader prime %.3fs register %.3fs plans %.3fs",
+                metrics["time/init/reader_prime_seconds"],
+                metrics["time/init/reader_register_seconds"],
+                metrics["time/init/reader_plan_seconds"],
+            )
+        self._prewarm_metrics = metrics
+        if rank == 0:
+            logger.info(
+                "[init] weight transport reader_prime=%.3fs reader_register=%.3fs "
+                "reader_plan=%.3fs writer_inventory=%.3fs writer_transfer_init=%.3fs "
+                "writer_arena_prepare=%.3fs",
+                metrics["time/init/reader_prime_seconds"],
+                metrics["time/init/reader_register_seconds"],
+                metrics["time/init/reader_plan_seconds"],
+                metrics["time/init/writer_inventory_seconds"],
+                metrics["time/init/writer_transfer_init_seconds"],
+                metrics["time/init/writer_arena_prepare_seconds"],
+            )
+
+    def _sparse_model_update(self):
+        """Rank-local sparse value transfer, after the cluster-wide route.
+
+        Every writer rank encodes and publishes the delta of its own FSDP shard.
+        The writer leader then dispatches the readers, each of which pulls every
+        rank's object from the store and reshards it into its own vLLM slice, so
+        the transfer itself performs no ROLL collective and no dense-weight gather.
+        """
+
+        generation = self._model_update_count + 1
+        metrics = self._ensure_sparse_writer().update(generation=generation)
+        self._model_update_count = generation
+        reduced = {
+            key: value for key, value in metrics.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        sources = self._te_sources()
+        reader_refs = []
+        if dist.get_rank() == 0 and self.model_update_infer_workers:
+            reader_refs = [
+                worker.apply_sparse_weight_update.remote(
+                    generation=generation,
+                    writer_world_size=dist.get_world_size(),
+                    model_update_name=self.model_update_name,
+                    sources=sources,
+                )
+                for worker in self.model_update_infer_workers
+            ]
+        # The baseline advance only reads the immutable published arenas and only
+        # writes host memory, so running it after the readers are in flight lets
+        # its host scatter overlap their round trip instead of delaying it.
+        import time as _time
+        _t = _time.perf_counter()
+        self._sparse_writer.advance_baseline()
+        reduced["baseline_seconds"] = _time.perf_counter() - _t
+        _t = _time.perf_counter()
+        if reader_refs:
+            ray.get(reader_refs)
+        reduced["reader_wait_seconds"] = self._shared_reader_wait(_time.perf_counter() - _t)
+        return reduced
 
     def _setup_colocated_model_update(self):
         logger.info(f"RANK {dist.get_rank()} Setup colocated model update")

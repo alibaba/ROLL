@@ -20,6 +20,12 @@ class CustomAsyncLLMEngine(AsyncLLMEngine):
     async def update_parameter_in_bucket(self, *args, **kwargs):
         self.engine.model_executor.collective_rpc(method="update_parameter_in_bucket", args=args, kwargs=kwargs)
 
+    async def apply_sparse_weight_update(self, *args, **kwargs):
+        return self.engine.model_executor.collective_rpc(method="apply_sparse_weight_update", args=args, kwargs=kwargs)
+
+    async def prime_sparse_weight_layout(self, *args, **kwargs):
+        return self.engine.model_executor.collective_rpc(method="prime_sparse_weight_layout", args=args, kwargs=kwargs)
+
     async def add_lora(self, *args, **kwargs):
         self.engine.model_executor.collective_rpc(method="custom_add_lora", args=args, kwargs=kwargs)
 
