@@ -14,6 +14,7 @@ from roll.distributed.scheduler.decorator import Dispatch, register
 from roll.distributed.scheduler.protocol import DataProto
 
 from roll.models.model_providers import default_reward_model_provider, default_tokenizer_provider
+from roll.pipeline.rlvr.rewards.crossthinkqa_rule_reward_worker import find_choice_letter
 
 from typing import Union, Dict, List
 
@@ -47,7 +48,6 @@ def extract_after_last_think(input_string, end_think="</think>"):
 def multiple_choice_boxed_reward_fn(response, ground_truth, reward_type=None):
 
     format_flag = False
-    correct_flag = False
 
     # 1. format
     # 找到所有的 \\boxed{} 匹配项
@@ -66,11 +66,7 @@ def multiple_choice_boxed_reward_fn(response, ground_truth, reward_type=None):
         extracted_answer = box_matches[-1]
 
     # 2. correct
-    for char in extracted_answer:
-        if char.isupper():
-            if char == ground_truth[0]:
-                correct_flag = True
-            break
+    correct_flag = find_choice_letter(extracted_answer) == ground_truth[0]
 
     if correct_flag and format_flag:
         reward = 1.0
