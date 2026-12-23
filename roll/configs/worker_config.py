@@ -130,6 +130,28 @@ class WorkerConfig:
     )
     num_gpus_per_worker: int = field(default=1, metadata={"help": "The number of gpu per worker."})
     model_update_frequency: int = field(default=1, metadata={"help": "Frequency of model updates."})
+    enable_sparse_model_update: bool = field(
+        default=False,
+        metadata={
+            "help": "Transfer train->infer weight deltas as sparse COO through the "
+            "Mooncake store instead of broadcasting dense weights."
+        },
+    )
+    sparse_model_update_full_sync_frequency: int = field(
+        default=10,
+        metadata={"help": "Full weight sync every N model updates (prevents accumulated drift)."},
+    )
+    sparse_model_update_threshold: float = field(
+        default=1e-9,
+        metadata={"help": "Threshold for sparsifying delta: abs(delta) <= eps elements are zeroed."},
+    )
+    sparse_model_update_coo_ratio_threshold: float = field(
+        default=0.2,
+        metadata={
+            "help": "Publish a record as COO only while its nonzero ratio stays below this "
+            "percentage of the record; otherwise fall back to a dense record."
+        },
+    )
     infer_batch_size: int = field(default=16, metadata={"help": "Batch size for inference."})
     backend_timeout: int = field(
         default=30,

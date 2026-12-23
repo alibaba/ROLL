@@ -496,6 +496,18 @@ class InferWorker(Worker):
     async def update_parameter_in_bucket(self, *args, **kwargs):
         await self.strategy.update_parameter_in_bucket(*args, **kwargs)
 
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    async def apply_sparse_weight_update(self, *args, **kwargs):
+        return await self.strategy.apply_sparse_weight_update(*args, **kwargs)
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    async def prime_sparse_weight_layout(self, *args, **kwargs):
+        return await self.strategy.prime_sparse_weight_layout(*args, **kwargs)
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    async def read_sparse_weight_probe_values(self, *args, **kwargs):
+        return await self.strategy.read_sparse_weight_probe_values(*args, **kwargs)
+
     async def add_lora(self, *args, **kwargs):
         await self.strategy.add_lora(*args, **kwargs)
 

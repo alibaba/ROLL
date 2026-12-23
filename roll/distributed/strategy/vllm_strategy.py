@@ -636,6 +636,15 @@ class VllmStrategy(InferenceStrategy):
     async def update_parameter_in_bucket(self, serialized_named_tensors, is_lora=False):
         await self.model.update_parameter_in_bucket(serialized_named_tensors, is_lora)
 
+    async def apply_sparse_weight_update(self, *args, **kwargs):
+        return await self.model.apply_sparse_weight_update(*args, **kwargs)
+
+    async def prime_sparse_weight_layout(self, *args, **kwargs):
+        return await self.model.prime_sparse_weight_layout(*args, **kwargs)
+
+    async def read_sparse_weight_probe_values(self, probes):
+        return await self.model.read_sparse_weight_probe_values(probes)
+
     async def add_lora(self, peft_config):
         peft_config["target_modules"] = set(self.worker_config.model_args.lora_target)
         await self.model.add_lora(peft_config)

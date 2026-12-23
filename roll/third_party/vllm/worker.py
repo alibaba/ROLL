@@ -3,7 +3,7 @@ import hashlib
 import json
 import time
 from collections import OrderedDict
-from typing import Iterable, Tuple
+from typing import Iterable, Optional, Tuple
 
 import torch
 import vllm
@@ -176,6 +176,41 @@ class WorkerBase:
                 self.tensor_lora_manager.add_weight(name, weight)
             return
         self.load_weights([(name, weight) for name, weight in named_params])
+
+    def _sparse_reader(self, model_update_name: Optional[str] = None):
+        """Rank-local sparse reader, rebuilt only when the source group changes."""
+        reader = getattr(self, "_sparse_reader_obj", None)
+        if reader is not None and (model_update_name is None or reader.model_update_name == model_update_name):
+            return reader
+        from roll.utils.sparse_weight.vllm_reader import VllmSparseReader
+        self._sparse_reader_obj = VllmSparseReader(
+            model=self.model_runner.model,
+            worker_config=getattr(self, "worker_config", None),
+            model_update_name=model_update_name or "model",
+            rank=getattr(self, "rank", 0),
+            world_size=getattr(self, "world_size", 1),
+        )
+        return self._sparse_reader_obj
+
+    def apply_sparse_weight_update(
+        self, generation: int = 1, writer_world_size: int = 1, model_update_name: str = "model"
+    ):
+        self.reload_model()
+        metrics = self._sparse_reader(model_update_name).update(
+            generation=generation, writer_world_size=writer_world_size
+        )
+        self.process_weights_after_loading()
+        return metrics
+
+    def prime_sparse_weight_layout(self, model_update_name: str = "model"):
+        """Prewarm reader geometry, transport client and staging registration."""
+        self.reload_model()
+        metrics = self._sparse_reader(model_update_name).prime()
+        return {"rank": getattr(self, "rank", 0), **metrics}
+
+    def read_sparse_weight_probe_values(self, probes):
+        self.reload_model()
+        return self._sparse_reader().read_probe_values(probes)
 
     def process_weights_after_loading(self):
         if self._use_layerwise_reload:
