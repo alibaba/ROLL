@@ -145,8 +145,28 @@ class BasePipeline:
         metrics = {}
         for model_update_group in self.model_update_groups:
             metrics.update(model_update_group.model_update(global_step))
-            model_update_group.tgt_cluster.process_weights_after_loading()
+            if not getattr(model_update_group, "post_load_in_reader", False):
+                model_update_group.tgt_cluster.process_weights_after_loading()
         return metrics
+
+    def weight_init_metrics(self) -> dict:
+        """One-time registration, connect and inventory cost.
+
+        Recorded outside the update-weight timer. The first caller receives
+        the numbers. Later callers get an empty dict so a step dump cannot
+        add the same startup cost again.
+        """
+
+        if getattr(self, "_weight_init_emitted", False):
+            return {}
+        merged = {}
+        for group in self.model_update_groups:
+            for key, value in (getattr(group, "init_metrics", None) or {}).items():
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    continue
+                merged[key] = max(float(merged.get(key, 0.0)), float(value))
+        self._weight_init_emitted = True
+        return merged
 
     def do_checkpoint(self, global_step, is_last_step=None):
         if is_last_step is None:

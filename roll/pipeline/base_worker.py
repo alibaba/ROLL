@@ -69,7 +69,13 @@ class ActorWorker(Worker):
                 self.strategy.load_checkpoint(load_dir=load_dir, tag="checkpoint")
         self.logger.info(f"{self.worker_name} initialized")
 
+        begin_prewarm = getattr(self.strategy, "begin_sparse_prewarm", None)
+        if callable(begin_prewarm):
+            begin_prewarm()
         self.strategy.offload_states()
+        finish_prewarm = getattr(self.strategy, "finish_sparse_prewarm", None)
+        if callable(finish_prewarm):
+            finish_prewarm()
 
     @register(dispatch_mode=Dispatch.DP_MP_COMPUTE, trace=True, prefetch=True, to_remote=False)
     def train_step(self, data: DataProto):
@@ -495,6 +501,14 @@ class InferWorker(Worker):
 
     async def update_parameter_in_bucket(self, *args, **kwargs):
         await self.strategy.update_parameter_in_bucket(*args, **kwargs)
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    async def apply_sparse_weight_update(self, *args, **kwargs):
+        return await self.strategy.apply_sparse_weight_update(*args, **kwargs)
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    async def prime_sparse_weight_layout(self, *args, **kwargs):
+        return await self.strategy.prime_sparse_weight_layout(*args, **kwargs)
 
     async def add_lora(self, *args, **kwargs):
         await self.strategy.add_lora(*args, **kwargs)

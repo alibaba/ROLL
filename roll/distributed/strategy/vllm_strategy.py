@@ -128,6 +128,14 @@ class VllmStrategy(InferenceStrategy):
             )
             if "ROLL_LOG_DIR" in os.environ:
                 env_vars["ROLL_LOG_DIR"] = os.environ["ROLL_LOG_DIR"]
+            for key in (
+                "ROLL_SPARSE_BUILD_PLANS_AT_START",
+                "ROLL_SPARSE_MODEL_UPDATE_NAME",
+                "ROLL_SPARSE_WRITER_WORLD_SIZE",
+                "ROLL_RESHARD_TRANSFER_ENGINE",
+            ):
+                if key in os.environ:
+                    env_vars[key] = os.environ[key]
             gpu_ranks = sorted(placement["gpu_rank"] for placement in node_group)
             current_platform.update_env_vars_for_visible_devices(env_vars, gpu_ranks)
 
@@ -181,6 +189,26 @@ class VllmStrategy(InferenceStrategy):
             f"Cannot allocate free port for rank {rank} (effective_rank={effective_rank}) in range [{range_start}, {range_end}]"
         )
 
+    def _export_reader_startup_env(self) -> None:
+        """Tell the vLLM worker to build read plans before startup returns."""
+
+        train = getattr(self.worker.pipeline_config, "actor_train", None)
+        if train is None or not getattr(train, "enable_mooncake_reshard", False):
+            return
+        src_name = getattr(train, "name", None) or "actor_train"
+        infer_name = self.worker.cluster_name or "actor_infer"
+        world = int(getattr(train, "world_size", 0) or 0)
+        if world <= 0 and getattr(train, "device_mapping", None):
+            per_worker = int(getattr(train, "num_gpus_per_worker", 1) or 1)
+            world = len(train.device_mapping) // per_worker
+        os.environ["ROLL_SPARSE_BUILD_PLANS_AT_START"] = "1"
+        os.environ["ROLL_SPARSE_MODEL_UPDATE_NAME"] = (
+            f"model_update/{src_name}_2_{infer_name}"
+        )
+        os.environ["ROLL_SPARSE_WRITER_WORLD_SIZE"] = str(world)
+        if getattr(train, "enable_reshard_transfer_engine", False):
+            os.environ["ROLL_RESHARD_TRANSFER_ENGINE"] = "1"
+
     async def initialize(self, model_provider):
         set_seed(seed=self.worker.pipeline_config.seed)
         vllm_config = copy.deepcopy(self.worker_config.strategy_args.strategy_config)
@@ -192,6 +220,7 @@ class VllmStrategy(InferenceStrategy):
 
         # Must explicitly set VLLM_USE_V1 to pass this check: https://github.com/vllm-project/vllm/pull/14972
         os.environ["VLLM_USE_V1"] = str(vllm_config.pop("VLLM_USE_V1", 1))
+        self._export_reader_startup_env()
         self.sleep_level = vllm_config.pop("sleep_level", 1)
 
         vllm_version = Version(vllm.__version__)
@@ -635,6 +664,12 @@ class VllmStrategy(InferenceStrategy):
 
     async def update_parameter_in_bucket(self, serialized_named_tensors, is_lora=False):
         await self.model.update_parameter_in_bucket(serialized_named_tensors, is_lora)
+
+    async def apply_sparse_weight_update(self, *args, **kwargs):
+        return await self.model.apply_sparse_weight_update(*args, **kwargs)
+
+    async def prime_sparse_weight_layout(self, *args, **kwargs):
+        return await self.model.prime_sparse_weight_layout(*args, **kwargs)
 
     async def add_lora(self, peft_config):
         peft_config["target_modules"] = set(self.worker_config.model_args.lora_target)

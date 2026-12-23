@@ -21,6 +21,12 @@ class CustomAsyncLLM(AsyncLLM):
     async def update_parameter_in_bucket(self, serialized_named_tensors, is_lora=False):
         await self.engine_core.collective_rpc_async(method="update_parameter_in_bucket", args=(serialized_named_tensors, is_lora))
 
+    async def apply_sparse_weight_update(self, *args, **kwargs):
+        return await self.engine_core.collective_rpc_async(method="apply_sparse_weight_update", args=args, kwargs=kwargs)
+
+    async def prime_sparse_weight_layout(self, *args, **kwargs):
+        return await self.engine_core.collective_rpc_async(method="prime_sparse_weight_layout", args=args, kwargs=kwargs)
+
     async def add_lora(self, *args, **kwargs):
         await self.engine_core.collective_rpc_async(method="custom_add_lora", args=args, kwargs=kwargs)
 

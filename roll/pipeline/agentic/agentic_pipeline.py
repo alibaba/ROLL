@@ -258,6 +258,7 @@ class AgenticPipeline(BasePipeline):
                             tracer.start_as_current_span("model_update"):
                         model_update_metrics: Dict = self.model_update(global_step)
                     metrics["time/step_model_update"] =model_update_timer.last
+                    metrics.update(self.weight_init_metrics())
                     metrics.update(model_update_metrics)
 
                     # PHASE 4: init kv cache

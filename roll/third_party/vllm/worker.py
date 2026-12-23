@@ -1,3 +1,4 @@
+import os
 import gc
 import hashlib
 import json
@@ -64,6 +65,18 @@ class WorkerBase:
         self.kv_cache_loaded: bool = True
         self.buffer_cache = None
         self.tensor_lora_manager = TensorLoraManager()
+        if os.environ.get("ROLL_SPARSE_BUILD_PLANS_AT_START") == "1":
+            name = os.environ.get("ROLL_SPARSE_MODEL_UPDATE_NAME", "model")
+            world = int(os.environ.get("ROLL_SPARSE_WRITER_WORLD_SIZE", "0") or 0)
+            logger.info(
+                "building sparse read plans during reader startup name=%s writers=%s",
+                name, world,
+            )
+            self.prime_sparse_weight_layout(
+                model_update_name=name,
+                writer_world_size=world,
+                at_startup=True,
+            )
         # Weight reload uses the LoRA rename mapper available since vLLM 0.29.
         self._use_layerwise_reload = Version(vllm.__version__) >= Version("0.29.0")
         self._layerwise_reload_active = False
@@ -176,6 +189,45 @@ class WorkerBase:
                 self.tensor_lora_manager.add_weight(name, weight)
             return
         self.load_weights([(name, weight) for name, weight in named_params])
+
+    def _sparse_reader(self, model_update_name=None):
+        """Rank-local sparse reader, rebuilt only when the source group changes."""
+        reader = getattr(self, "_sparse_reader_obj", None)
+        if reader is not None and (model_update_name is None or reader.model_update_name == model_update_name):
+            return reader
+        from roll.utils.sparse_weight.vllm_reader import VllmSparseReader
+        self._sparse_reader_obj = VllmSparseReader(
+            model=self.model_runner.model,
+            model_update_name=model_update_name or "model",
+            rank=getattr(self, "rank", 0),
+        )
+        return self._sparse_reader_obj
+
+    def apply_sparse_weight_update(
+        self, generation: int = 1, writer_world_size: int = 1, model_update_name: str = "model",
+        sources=None,
+    ):
+        self.reload_model()
+        metrics = self._sparse_reader(model_update_name).update(
+            generation=generation, writer_world_size=writer_world_size, sources=sources,
+        )
+        self.process_weights_after_loading()
+        return metrics
+
+    def prime_sparse_weight_layout(
+        self,
+        model_update_name: str = "model",
+        writer_world_size: int = 0,
+        at_startup: bool = False,
+    ):
+        """Prewarm reader geometry, transport client, registration and read plans."""
+
+        self.reload_model()
+        metrics = self._sparse_reader(model_update_name).prime(
+            writer_world_size=writer_world_size,
+            at_startup=at_startup,
+        )
+        return {"rank": getattr(self, "rank", 0), **metrics}
 
     def process_weights_after_loading(self):
         if self._use_layerwise_reload:

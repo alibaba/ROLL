@@ -130,6 +130,46 @@ class WorkerConfig:
     )
     num_gpus_per_worker: int = field(default=1, metadata={"help": "The number of gpu per worker."})
     model_update_frequency: int = field(default=1, metadata={"help": "Frequency of model updates."})
+    enable_mooncake_reshard: bool = field(
+        default=False,
+        metadata={
+            "help": "Master switch for the Mooncake weight-reshard path. When off, "
+            "train->infer weights keep the original gather+broadcast path. When on, "
+            "weights are resharded through the Mooncake store (dense or sparse)."
+        },
+    )
+    enable_sparse_reshard: bool = field(
+        default=True,
+        metadata={
+            "help": "Allow the sparse COO route inside the Mooncake reshard path. "
+            "Only effective when enable_mooncake_reshard is on. When off, every "
+            "generation uses dense reshard; when on, each generation routes by the "
+            "cluster change ratio (dense above the threshold, sparse below)."
+        },
+    )
+    enable_reshard_transfer_engine: bool = field(
+        default=False,
+        metadata={
+            "help": "Read registered writer buffers with Transfer Engine. "
+            "Only effective when enable_mooncake_reshard is on. Payloads skip the store."
+        },
+    )
+    sparse_model_update_full_sync_frequency: int = field(
+        default=10,
+        metadata={"help": "Full weight sync every N model updates (prevents accumulated drift)."},
+    )
+    sparse_model_update_threshold: float = field(
+        default=1e-9,
+        metadata={"help": "Threshold for sparsifying delta: abs(delta) <= eps elements are zeroed."},
+    )
+    sparse_model_update_coo_ratio_threshold: float = field(
+        default=0.2,
+        metadata={
+            "help": "Cluster route threshold in percent. 0.2 means dense reshard when the "
+            "global change ratio exceeds 0.2%. A sparse generation publishes changed "
+            "values as COO, and sends a whole record only when that is no larger."
+        },
+    )
     infer_batch_size: int = field(default=16, metadata={"help": "Batch size for inference."})
     backend_timeout: int = field(
         default=30,
