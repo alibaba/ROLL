@@ -16,6 +16,11 @@ class ModelUpdateGroup:
         self._has_updated = False
         train_devices = set(src_cluster.worker_config.device_mapping or [])
         infer_devices = set(tgt_cluster.worker_config.device_mapping or [])
+        # Sparse readers run process_weights_after_loading inside the RPC that
+        # applies the delta, so the pipeline must not fan it out a second time.
+        self.post_load_in_reader = bool(
+            getattr(src_cluster.worker_config, "enable_sparse_model_update", False)
+        )
 
         assert (max(train_devices) - min(train_devices)) == (len(train_devices) - 1), f"{train_devices=} must be continuous"
         assert (max(infer_devices) - min(infer_devices)) == (len(infer_devices) - 1), f"{infer_devices=} must be continuous"

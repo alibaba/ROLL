@@ -145,7 +145,8 @@ class BasePipeline:
         metrics = {}
         for model_update_group in self.model_update_groups:
             metrics.update(model_update_group.model_update(global_step))
-            model_update_group.tgt_cluster.process_weights_after_loading()
+            if not getattr(model_update_group, "post_load_in_reader", False):
+                model_update_group.tgt_cluster.process_weights_after_loading()
         return metrics
 
     def do_checkpoint(self, global_step, is_last_step=None):

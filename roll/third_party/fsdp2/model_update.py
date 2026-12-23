@@ -175,15 +175,89 @@ class FSDP2WeightUpdater:
         self.model_update_group_name = None
         self._model_update_locker = None
 
+        # Sparse COO delta transfer through the Mooncake store.
+        self._enable_sparse = worker_config.enable_sparse_model_update
+        self._sparse_writer = None
+        self._model_update_count = 0
+
         if self.is_colocated:
             self._setup_colocated_model_update()
         else:
             self._setup_separated_model_update()
 
     def model_update(self):
+        if self._enable_sparse:
+            return self._sparse_model_update()
         if self.is_colocated:
             return self._colocated_model_update()
         return self._separated_model_update()
+
+    def _sparse_model_update(self):
+        """Rank-local sparse delta transfer. Zero collectives, zero all-gather.
+
+        Every writer rank encodes and publishes the delta of its own FSDP shard.
+        The writer leader then dispatches the readers, each of which pulls every
+        rank's object from the store and reshards it into its own vLLM slice, so
+        no ROLL collective and no gathered dense weight ever exists.
+        """
+
+        if self._sparse_writer is None:
+            from roll.utils.sparse_weight.fsdp_writer import FSDPSparseWriter
+            self._sparse_writer = FSDPSparseWriter(
+                model=self.model,
+                worker_config=self.worker_config,
+                pipeline_config=self.pipeline_config,
+                model_update_name=self.model_update_name,
+                is_lora=self.is_lora,
+            )
+        # Generations are 1-based: the bootstrap full sync is generation 1.
+        generation = self._model_update_count + 1
+        metrics = self._sparse_writer.update(generation=generation)
+        self._model_update_count = generation
+        reduced = {
+            key: value for key, value in metrics.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        reader_refs = []
+        if dist.get_rank() == 0 and self.model_update_infer_workers:
+            if generation == 1:
+                # The bootstrap doubles as reader prewarm: geometry resolution,
+                # transport client setup and RDMA registration of the receive
+                # windows all complete before the first timed sparse update.
+                ray.get([
+                    worker.prime_sparse_weight_layout.remote(
+                        model_update_name=self.model_update_name,
+                    )
+                    for worker in self.model_update_infer_workers
+                ])
+            reader_refs = [
+                worker.apply_sparse_weight_update.remote(
+                    generation=generation,
+                    writer_world_size=dist.get_world_size(),
+                    model_update_name=self.model_update_name,
+                )
+                for worker in self.model_update_infer_workers
+            ]
+        # The baseline advance only reads the immutable published arenas and only
+        # writes host memory, so running it after the readers are in flight lets
+        # its host scatter overlap their round trip instead of delaying it.
+        self._sparse_writer.advance_baseline()
+        if reader_refs:
+            self._sparse_writer.record_reader_results(ray.get(reader_refs))
+        return reduced
+
+    def get_sparse_benchmark_profile(self, model_update_name: str = None) -> dict:
+        """Leader-only benchmark profile carrying the cluster-wide counters.
+
+        Called after the timed update, so folding in what the other ranks
+        published never lands on the measured critical path.
+        """
+
+        if dist.is_initialized() and dist.get_rank() != 0:
+            return None
+        if self._sparse_writer is not None:
+            return self._sparse_writer.benchmark_profile()
+        return None
 
     def _setup_colocated_model_update(self):
         logger.info(f"RANK {dist.get_rank()} Setup colocated model update")
