@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from typing import List, Dict
 from functools import lru_cache
 from transformers import PreTrainedTokenizer
@@ -304,17 +305,18 @@ def convert_list_content_str(messages: List[Dict], parse_tool_call_parameter_to_
         if parse_tool_call_parameter_to_dict:
             if message['role'] == 'assistant':
                 if "tool_calls" in message:
-                    tool_calls: List[Dict] = message['tool_calls']
+                    tool_calls: List[Dict] = deepcopy(message['tool_calls'])
                     try:
                         for tool_call in tool_calls:
                             if "arguments" in tool_call["function"] and isinstance(tool_call['function']['arguments'], str):
                                 tool_call['function']["arguments"] = json.loads(tool_call['function']['arguments'])
+                        converted_message["tool_calls"] = tool_calls
                     except Exception as e:
                         # NOTE: check 兜底逻辑是否合理
                         #       现在更倾向于把assistant部分的内容替换为 content=response_text
                         #       not isinstance(tool_call['function']['arguments'], str)的情况在model_update的时候会出现，abort的request会被convert两次
                         content = converted_message.get('content', '')
-                        tool_calls = message.pop("tool_calls")
+                        tool_calls = converted_message.pop("tool_calls")
                         converted_message['content'] = f"{content}{tool_calls}"
                         logger.error(f"Error parsing tool call arguments: {e}, src arguments: {json.dumps(tool_calls)}, parsing drawback to {converted_message['content']}")
         converted_messages.append(converted_message)
