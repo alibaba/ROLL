@@ -211,6 +211,7 @@ class UserDefinedRolloutLoop:
             eos_token_id=eos_token_id,
             pad_token_id=pad_token_id,
             output_logprobs=output_logprobs,
+            response_lengths=[len(ids) for ids in output_token_ids],
             routed_experts=routed_experts,
         )
         request_repeat = request.repeat(repeat_times=len(output_tokens))
