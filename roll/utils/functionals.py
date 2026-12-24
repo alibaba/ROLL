@@ -1729,6 +1729,7 @@ def postprocess_generate(
     routed_experts: Optional[list[torch.Tensor]]=None,
     num_moe_experts: Optional[int]=None,
     pad_to_seq_len=True,
+    response_lengths: Optional[list[int]] = None,
 ) -> "DataProto":
     from roll.distributed.scheduler.protocol import DataProto
 
@@ -1758,9 +1759,14 @@ def postprocess_generate(
     attention_mask = (
         attention_mask.unsqueeze(1).repeat(1, num_return_sequences, 1).view(output_batch_size, prompt_length)
     )
-    response_mask = get_pad_mask(
-        response_id=response, pad_token=pad_token_id, eos_token=eos_token_id, dtype=attention_mask.dtype
-    )
+    if response_lengths is None:
+        response_mask = get_pad_mask(
+            response_id=response, pad_token=pad_token_id, eos_token=eos_token_id, dtype=attention_mask.dtype
+        )
+    else:
+        # Raw completion lengths distinguish a sampled PAD/EOS from padding added here.
+        lengths = torch.as_tensor(response_lengths, device=response.device).view(output_batch_size, 1)
+        response_mask = (torch.arange(response.size(1), device=response.device) < lengths).to(attention_mask.dtype)
     attention_mask = torch.cat((attention_mask, response_mask), dim=-1)
 
     position_ids = prompts.batch["position_ids"]
