@@ -8,6 +8,7 @@ from roll.utils.functionals import (
     compute_approx_kl,
     divide_by_chunk_size,
     pad_to_length,
+    reward_norm,
     traverse_obj,
 )
 
@@ -58,6 +59,18 @@ def test_pad_to_length():
 
     padded_tensor = pad_to_length(tensor, length, pad_value, dim=-1)
     print(padded_tensor)
+
+
+@pytest.mark.parametrize("norm_mean_type", [None, "batch"])
+def test_reward_norm_group_std_without_group_mean(norm_mean_type: str | None) -> None:
+    """Each response should be scaled only by its own prompt group's standard deviation."""
+    rewards = torch.tensor([1.0, 3.0, 6.0, 10.0])
+    mean = rewards.mean() if norm_mean_type == "batch" else 0.0
+    expected = torch.cat([(group - mean) / (group.std() + 1e-6) for group in rewards.split(2)])
+
+    result = reward_norm(rewards, n_sample=2, norm_mean_type=norm_mean_type, norm_std_type="group")
+
+    torch.testing.assert_close(result, expected)
 
 
 def test_compute_approx_kl_k3_clamps_before_exp():
