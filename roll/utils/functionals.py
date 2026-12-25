@@ -817,15 +817,15 @@ def reward_norm(
     elif norm_std_type == "running":
         reward_std = running.std
     # 选择基础奖励值
-    rewards = reshape_reward if norm_mean_type == "group" else response_level_rewards
+    rewards = reshape_reward if group_mode else response_level_rewards
     # 标准化奖励
     if norm_std_type is not None:
         normalized_rewards = (rewards - reward_mean) / (reward_std + 1e-6)
     else:
         normalized_rewards = (rewards - reward_mean)
 
-    # 如果是对 group mean 归一化，需要恢复原始形状
-    if norm_mean_type == "group":
+    # 按组计算均值或标准差后，恢复原始形状
+    if group_mode:
         normalized_rewards = normalized_rewards.reshape(*response_level_rewards.size())
     return normalized_rewards
 
