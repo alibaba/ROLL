@@ -9,7 +9,7 @@ This document provides end-to-end configuration examples for running ROLL on Hua
 Before running these examples, ensure you have:
 
 1. Pulled or built the Ascend image that matches your hardware (see [Docker Usage Guide](ascend_docker_usage.md)).
-2. Verified the environment inside the container (see [Verify the Environment](ascend_docker_usage.md#verify-the-environment)).
+2. Verified the environment inside the container (see [Verify the Environment](ascend_docker_usage.md#verify-environment)).
 3. Downloaded the model weights to a directory accessible from inside the container.
 
 The repository currently includes a runnable Ascend RLVR example in `examples/ascend_examples`, including `qwen3_30b_rlvr_fsdp2.yaml` and `run_rlvr_pipeline.sh`.
@@ -55,7 +55,7 @@ docker run -dit \
     -v /path/to/data:/data \
     --ipc=host \
     --net=host \
-    roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 \
+    roll:cann9.2-a3 \
     /bin/bash
 ```
 
@@ -487,7 +487,7 @@ docker run -dit \
     -v /shared/storage:/data \
     --ipc=host \
     --net=host \
-    roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 \
+    roll:cann9.2-a3 \
     /bin/bash
 ```
 
