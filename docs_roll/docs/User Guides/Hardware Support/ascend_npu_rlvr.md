@@ -1,6 +1,6 @@
 # Running RLVR Pipeline on Ascend NPU
 
-Last updated: 08/17/2026.
+Last updated: 12/15/2026.
 
 This guide provides a complete end-to-end walkthrough for running the RLVR (Reinforcement Learning with Verifiable Rewards) pipeline on Huawei Ascend NPU, covering environment setup, data preparation, model download, configuration, training launch, monitoring & evaluation, and checkpoint resumption.
 
@@ -20,33 +20,27 @@ Ensure your hardware and host drivers are ready:
 
 | Item | Requirement |
 | ---- | ----------- |
-| Hardware | Atlas 900 A2 PODc (Ascend 910B1) or Atlas 900 A3 PODc (Ascend 910_9391) |
+| Hardware | Atlas A2, Atlas A3, Ascend 950DT / 950PR (A5) |
 | Host OS | Ubuntu 22.04 |
 | Python | 3.12 |
-| CANN | 9.1.0 |
+| CANN | 9.2.0 |
 | PyTorch | 2.10.0 |
-| torch-npu | 2.10.0.post4 |
-| vLLM | 0.23.0 |
-| vLLM-Ascend | 0.23.0rc1 |
-| triton-ascend | 3.2.1 |
+| torch-npu | 2.10.0.post7 |
+| vLLM | 0.30.0 |
+| vLLM-Ascend | 0.30.0.post2 |
+| triton-ascend | 3.6.0.post2 |
 | Ascend NPU Driver | Installed on host (`npu-smi info` shows devices) |
 | Docker | >= 20.10 |
 
 ### 1.2 Get the Docker Image
 
-Use the pre-built Ascend image that matches your hardware. Official ROLL NPU image tags are available at https://quay.io/repository/ascend/roll?tab=tags. For container launch details, see the [Ascend NPU Docker Usage Guide](ascend_docker_usage.md).
+Run the build command for your device from the repository root. The example below uses A2. See the [Docker guide](ascend_docker_usage.md) for other devices.
 
 ```bash
-# For A2 hardware
-docker pull quay.io/ascend/roll:main-a2
-docker tag quay.io/ascend/roll:main-a2 roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-910b-ubuntu22.04-py3.12
-
-# For A3 hardware
-docker pull quay.io/ascend/roll:main-a3
-docker tag quay.io/ascend/roll:main-a3 roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12
+docker build -f docker/Dockerfile.A2 -t roll:cann9.2-a2 .
+docker build -f docker/Dockerfile.A3 -t roll:cann9.2-a3 .
+docker build -f docker/Dockerfile.A5 -t roll:cann9.2-a5 .
 ```
-
-The current repository includes `docker/Dockerfile.A2` and `docker/Dockerfile.A3` for building custom images. If you maintain a custom image, keep the dependency versions aligned with the pre-built image.
 
 ### 1.3 Start the Container
 
@@ -74,7 +68,7 @@ docker run -dit \
     -v /path/to/data:/data \
     --ipc=host \
     --net=host \
-    roll:v0.3-cann9.1.0-torch_npu2.10.0.post4-a3-ubuntu22.04-py3.12 \
+    roll:cann9.2-a2 \
     /bin/bash
 ```
 
@@ -230,7 +224,7 @@ When adapting the GPU RLVR configuration for NPU, the following changes are **re
 
 | Item | GPU | NPU |
 | ---- | --- | --- |
-| Training backend | Megatron or FSDP2 | FSDP2 only (Megatron not supported on NPU) |
+| Training backend | Megatron or FSDP2 | FSDP2 in this image |
 | Inference backend | vLLM | vLLM-Ascend |
 | Reference model strategy | `megatron_infer` | `fsdp2_infer` |
 | Attention implementation | `flash_attn` or `fa2` | `fa2` via `transformers` (not `flash_attn` package) |
@@ -328,7 +322,7 @@ actor_train:
     interleave_probs: "1.0"
     preprocessing_num_workers: 16
   strategy_args:
-    strategy_name: fsdp2_train      # NPU: Must use FSDP2, NOT megatron_train
+    strategy_name: fsdp2_train
     strategy_config:
       fsdp_size: 16                 # NPU: FSDP2 sharding size
       param_dtype: bf16
@@ -367,6 +361,8 @@ actor_infer:
     strategy_name: vllm                 # NPU: vLLM-Ascend for inference
     strategy_config:
       gpu_memory_utilization: 0.8
+      additional_config:
+        weight_nz_mode: 0
       block_size: 16
       max_model_len: 6144
       tensor_parallel_size: 2
@@ -383,7 +379,7 @@ reference:
   data_args:
     template: qwen2_5
   strategy_args:
-    strategy_name: fsdp2_infer          # NPU: Use fsdp2_infer, NOT megatron_infer
+    strategy_name: fsdp2_infer
     strategy_config:
       fsdp_size: 16
       param_dtype: bf16
@@ -621,6 +617,8 @@ actor_infer:
     strategy_name: vllm
     strategy_config:
       gpu_memory_utilization: 0.8
+      additional_config:
+        weight_nz_mode: 0
       max_model_len: 8000
   device_mapping: list(range(8,16))
 
@@ -814,12 +812,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 
 ### triton Conflict
 
-The `triton` package conflicts with `triton-ascend` on NPU. Fix with:
-
-```bash
-pip uninstall -y triton triton-ascend
-pip install triton-ascend==3.2.1 --extra-index-url https://mirrors.huaweicloud.com/ascend/repos/pypi
-```
+Follow the [installation guide](ascend_usage.md) in a fresh Python 3.12 environment with pip 25.0.1. Install `triton==3.6.0` before `triton-ascend==3.6.0.post2`. They overwrite shared files. Reversing the order can cause `TypeError: 'function' object is not subscriptable` during warmup.
 
 For more troubleshooting tips, see the [Ascend NPU FAQ](ascend_npu_faq.md).
 

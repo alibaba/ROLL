@@ -1,3 +1,4 @@
+import os
 from importlib import import_module
 
 import torch
@@ -33,6 +34,8 @@ class NpuPlatform(Platform):
     def get_custom_env_vars(cls) -> dict:
         env_vars = {
             **Platform.get_common_envs(),
+            # MindSpeed creates the extension directory when importing its Megatron adaptor.
+            "TORCH_EXTENSIONS_DIR": os.getenv("TORCH_EXTENSIONS_DIR") or "/tmp/torch_extensions",
             # This is a following temporiary fix for starvation of plasma lock at
             # https://github.com/ray-project/ray/pull/16408#issuecomment-861056024.
             # When the system is overloaded (rpc queueing) and can not pull Object from remote in a short period

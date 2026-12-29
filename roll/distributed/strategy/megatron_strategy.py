@@ -12,6 +12,12 @@ import ray.actor
 import torch
 import torch.distributed as dist
 from codetiming import Timer
+
+from roll.platforms import current_platform
+
+if current_platform.is_npu():
+    import mindspeed.megatron_adaptor  # noqa: F401
+
 from megatron.core import DistributedDataParallel, dist_checkpointing, mpu, tensor_parallel
 from megatron.core.dist_checkpointing.strategies.fully_parallel import (
     FullyParallelLoadStrategyWrapper,
@@ -57,7 +63,6 @@ from roll.distributed.executor.worker import Worker
 from roll.distributed.scheduler.protocol import DataProto
 from roll.distributed.strategy.strategy import InferenceStrategy, TrainStrategy
 from roll.models.model_providers import default_processor_provider, default_tokenizer_provider, freeze_except_mtp
-from roll.platforms import current_platform
 from roll.third_party.megatron.compile_warmup import compile_warmup_pipeline_stages
 from roll.third_party.megatron.model_update import MegatronWeightUpdater
 from roll.third_party.megatron.mtp_patcher import patch_mtp_functions
