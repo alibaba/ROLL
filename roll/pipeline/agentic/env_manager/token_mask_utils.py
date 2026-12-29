@@ -41,10 +41,13 @@ def custom_vl_apply_chat_template(messages: List[Dict], collator: DataCollatorWi
         return {}
 
     images = []
-    for message in messages:
+    # Strip image payloads from the template input without consuming the rollout history.
+    messages = list(messages)
+    for index, message in enumerate(messages):
         if message["role"] == "user":
-            content: List[Dict] = message["content"]
-            images.extend([content[i].pop("image_PIL") for i in range(len(content)) if content[i]["type"] == "image"])
+            content = [part.copy() for part in message["content"]]
+            images.extend(part.pop("image_PIL") for part in content if part["type"] == "image")
+            messages[index] = {**message, "content": content}
 
     if messages[0]["role"] == "system":
         messages_text = collator.processor.apply_chat_template(messages, add_generation_prompt=add_generation_prompt, return_dict=False)
