@@ -36,6 +36,12 @@ from roll.utils.logging import get_logger
 from roll.utils.offload_states import OffloadStateType, clear_memory
 from roll.platforms import current_platform
 from roll.utils.constants import RAY_NAMESPACE
+from roll.utils.execution_artifacts import (
+    ATTENTION_SELECTION_KEY,
+    ATTENTION_SELECTION_PROFILE_KEY,
+    EXECUTION_ARTIFACT_PROFILE_ID_KEY,
+    decode_attention_selection,
+)
 
 
 logger = get_logger()
@@ -184,6 +190,9 @@ class VllmStrategy(InferenceStrategy):
     async def initialize(self, model_provider):
         set_seed(seed=self.worker.pipeline_config.seed)
         vllm_config = copy.deepcopy(self.worker_config.strategy_args.strategy_config)
+        self.attention_selection_profile = self.worker_config.attention_selection_profile
+        if self.attention_selection_profile is not None:
+            self.attention_selection_profile.validate_producer("vllm")
 
         # Apply GDN attention patch for mixed decode/spec-decode bug fix
         # This patches vLLM versions < v0.17.2 that lack the fix
@@ -351,6 +360,19 @@ class VllmStrategy(InferenceStrategy):
             vllm_config["enable_return_routed_experts"] = True
             logger.info(
                 f"{self.enable_rollout_routing_replay=} and {self.worker_config.router_replay.mode=}"
+            )
+
+        if self.attention_selection_profile is not None:
+            vllm_config["enable_return_indexer_topk"] = True
+            aux_output_config = dict(vllm_config.get("aux_output_config") or {})
+            aux_output_config["enable_return_indexer_topk"] = True
+            if self.worker_config.attention_selection_max_bytes is not None:
+                aux_output_config["max_bytes"] = self.worker_config.attention_selection_max_bytes
+            vllm_config["aux_output_config"] = aux_output_config
+            logger.info(
+                "Sparse attention selection capture enabled with profile %s and max_bytes=%s",
+                self.attention_selection_profile.profile_id,
+                self.worker_config.attention_selection_max_bytes,
             )
 
         logger.info(f"vllm_config: {vllm_config}")
@@ -535,9 +557,18 @@ class VllmStrategy(InferenceStrategy):
                 lora_int_id = lora_int_ids[0]
                 lora_request = LoRARequest(lora_name=f"{lora_int_id}", lora_int_id=lora_int_id, lora_path="dummy_lora_path")
 
+        sampling_params = dict(payload["sampling_params"])
+        if self.attention_selection_profile is not None:
+            token_start = sampling_params.get("indexer_topk_prompt_start", 0)
+            if token_start != 0:
+                raise ValueError(
+                    f"ROLL training requires the full attention-selection range, got token start {token_start}"
+                )
+            sampling_params["indexer_topk_prompt_start"] = 0
+
         result_generator = self.model.generate(
             prompt=prompt,
-            sampling_params=SamplingParams(**payload["sampling_params"]),
+            sampling_params=SamplingParams(**sampling_params),
             request_id=payload["rid"],
             lora_request=lora_request,
         )
@@ -554,6 +585,7 @@ class VllmStrategy(InferenceStrategy):
 
         output_token_ids, finish_reasons, logprobs = [], [], []
         routed_experts = []
+        attention_selections = []
         if "multi_modal_data" in payload:
             # Use expanded_prompt_len (vision tokens expanded) for R3 slicing; prompt_token_ids are text-only.
             prompt_len = payload.get("expanded_prompt_len", len(payload["multi_modal_data"]["prompt_token_ids"]))
@@ -573,10 +605,10 @@ class VllmStrategy(InferenceStrategy):
                 )
 
             # Router replay (R3): R3 training consumes the next-token-aligned prompt_len + gen_len - 1 rows.
+            expected_rows = prompt_len + len(completion_output.token_ids) - 1
             re = getattr(completion_output, "routed_experts", None)
             if re is not None:
                 re = torch.as_tensor(re)
-                expected_rows = prompt_len + len(completion_output.token_ids) - 1
                 assert re.size(0) >= expected_rows, (
                     f"routed_experts rows {re.size(0)} < expected {expected_rows} "
                     f"(rid={payload.get('rid')}, prompt_len={prompt_len}, "
@@ -584,6 +616,26 @@ class VllmStrategy(InferenceStrategy):
                 )
                 re = re[:expected_rows]
             routed_experts.append(re)
+
+            if self.attention_selection_profile is not None:
+                raw_selection = getattr(completion_output, "indexer_topk", None)
+                if raw_selection is None:
+                    raise RuntimeError(
+                        "attention_selection_profile is configured but vLLM returned no indexer_topk"
+                    )
+                producer_profile = getattr(completion_output, "indexer_profile", None)
+                if producer_profile is None:
+                    raise RuntimeError(
+                        "attention_selection_profile is configured but vLLM returned no indexer_profile"
+                    )
+                self.attention_selection_profile.validate_vllm_profile(producer_profile)
+                attention_selections.append(
+                    decode_attention_selection(
+                        raw_selection,
+                        self.attention_selection_profile,
+                        expected_rows=expected_rows,
+                    )
+                )
 
         result = {
             "output_token_ids": output_token_ids,
@@ -594,6 +646,11 @@ class VllmStrategy(InferenceStrategy):
         # Mirroring sglang_strategy.
         if any(re is not None for re in routed_experts):
             result["routed_experts"] = routed_experts
+
+        if self.attention_selection_profile is not None:
+            result[ATTENTION_SELECTION_KEY] = attention_selections
+            result[EXECUTION_ARTIFACT_PROFILE_ID_KEY] = self.attention_selection_profile.profile_id
+            result[ATTENTION_SELECTION_PROFILE_KEY] = self.attention_selection_profile
 
         # Add speculative metrics if available
         spec_metrics = self.get_speculative_metrics()
