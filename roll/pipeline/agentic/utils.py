@@ -536,7 +536,11 @@ def agentic_compute_advantage(
             values = data.batch["values"].float()
             data.batch["values"] = values * response_mask
             advantages, returns = compute_gae_advantage_return(
-                token_level_rewards=token_level_rewards, values=values, gamma=gamma, lambd=lambd
+                token_level_rewards=token_level_rewards,
+                values=values,
+                gamma=gamma,
+                lambd=lambd,
+                response_mask=response_mask,
             )
         elif adv_estimator == "skip_obs_gae":
             values = data.batch["values"].float()

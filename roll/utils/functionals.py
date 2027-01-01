@@ -683,7 +683,11 @@ def compute_reinforce_return(token_level_rewards: torch.Tensor, gamma: torch.Ten
 
 
 def compute_gae_advantage_return(
-    token_level_rewards: torch.Tensor, values: torch.Tensor, gamma: torch.Tensor, lambd: torch.Tensor
+    token_level_rewards: torch.Tensor,
+    values: torch.Tensor,
+    gamma: torch.Tensor,
+    lambd: torch.Tensor,
+    response_mask: Optional[torch.Tensor] = None,
 ):
     """Adapted from https://github.com/huggingface/trl/blob/main/trl/trainer/ppo_trainer.py
 
@@ -697,6 +701,8 @@ def compute_gae_advantage_return(
         lambd: `(float)`
             lambda value when computing Generalized Advantage Estimation (https://arxiv.org/abs/1506.02438)
 
+        response_mask: optional mask marking response tokens in each row.
+
     Returns:
         advantages: `(torch.Tensor)`
             shape: (bs, response_length)
@@ -705,6 +711,11 @@ def compute_gae_advantage_return(
 
     """
     with torch.no_grad():
+        if response_mask is not None:
+            # Only mask the tail. Observations between actions also have a zero mask.
+            trailing_padding = response_mask.flip(-1).cumsum(-1).flip(-1) == 0
+            values = values.masked_fill(trailing_padding, 0.0)
+
         lastgaelam = 0
         advantages_reversed = []
         gen_len = token_level_rewards.shape[-1]
@@ -1688,7 +1699,11 @@ def compute_advantage(
             values = data.batch["values"].float()
             data.batch["values"] = values * response_mask
             advantages, returns = compute_gae_advantage_return(
-                token_level_rewards=token_level_rewards, values=values, gamma=gamma, lambd=lambd
+                token_level_rewards=token_level_rewards,
+                values=values,
+                gamma=gamma,
+                lambd=lambd,
+                response_mask=response_mask,
             )
         elif adv_estimator in ["reinforce", "grpo", "gigpo", "step_reinforce"]:
             advantages, returns = compute_reinforce_return(
